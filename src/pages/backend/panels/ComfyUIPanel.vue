@@ -594,6 +594,15 @@ function applyAssist() {
           <p class="bbi-field-hint wf-switch-hint">
             Draft, review and revise each new scene in one planner request. Drafts use extra tokens and appear in Request History. Only the final layout goes to ComfyUI. Manual rewrites stay unchanged.
           </p>
+          <template v-if="active.refineNativeScenes">
+            <label class="bbi-switch-row">
+              <span class="bbi-field-label">Focus on a gesture</span>
+              <input v-model="active.focusNativeGesture" type="checkbox" class="bbi-checkbox" />
+            </label>
+            <p class="bbi-field-hint wf-switch-hint">
+              Favor close-ups of a face, hands and the object they touch. Other people may be cropped out. Leave off when several reactions matter.
+            </p>
+          </template>
         </template>
 
         <ComfyPromptSets :key="active.id" :workflow="active" />

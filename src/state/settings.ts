@@ -117,6 +117,7 @@ export interface ComfyWorkflowPreset extends SizePair {
   nativeLayout?: boolean;
   /** Request visual drafts and a silent review in the same native MOSS completion. */
   refineNativeScenes?: boolean;
+  focusNativeGesture?: boolean;
   /** Empty uses the workflow's default prompts from Settings. */
   promptSetId: string;
   /**
@@ -1496,6 +1497,7 @@ function normalizeWorkflowPreset(raw: unknown, seq: number): ComfyWorkflowPreset
     promptSetId: typeof o.promptSetId === 'string' ? o.promptSetId : '',
     ...(o.nativeLayout === true ? { nativeLayout: true } : {}),
     ...(o.refineNativeScenes === true ? { refineNativeScenes: true } : {}),
+    ...(o.focusNativeGesture === true ? { focusNativeGesture: true } : {}),
     layoutLock: normalizeLayoutLock(o.layoutLock),
   };
 }

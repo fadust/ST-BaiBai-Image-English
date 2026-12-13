@@ -60,8 +60,17 @@ describe('native MOSS',()=>{
       expect(image.revision.summary.caption).not.toBe(image.draft.summary.caption);
       expect(encodeLayout(image.nl,layoutFrames(preset).portrait)).toContain('Mira');
       expect(request.filter(m=>m.role==='user')).toHaveLength(1);
+      expect(request.at(-1)!.content).not.toContain('tight insert shot');
+      settings.comfyui.workflows[0].focusNativeGesture=true;
+      const focused=await messages();
+      expect(focused.filter(m=>m.role==='user')).toHaveLength(1);
+      expect(focused.some(m=>m.content.includes("Follow the body's actual axis"))).toBe(true);
+      const task=focused.at(-1)!.content;
+      expect(task).toContain('For a precise gesture, use a tight insert shot');
+      expect(task).toContain('For group interactions keep all essential participants');
+      expect(task).toContain('Follow explicit framing and cast requests');
       const rewrite=await messages(autoTagProfile('rewrite'));
-      expect(rewrite.map(m=>m.content).join('\n')).not.toMatch(/"draft":|Silent scene review/);
+      expect(rewrite.map(m=>m.content).join('\n')).not.toMatch(/"draft":|Silent scene review|tight insert shot/);
       settings.comfyui.workflows[0].refineNativeScenes=false;
       expect(await messages()).toEqual(rewrite);
       settings.comfyui.workflows[0].refineNativeScenes=true;

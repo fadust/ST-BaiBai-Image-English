@@ -11,6 +11,17 @@ Before nl, review revision against the story again. Freeze one instant. Check wh
 
 Apply both checks silently. Only the visible compositions belong in the response. Never include deliberation, scores or editing notes.`;
 
+export const MOSS_GESTURE_REVIEW = `Silent scene review for new illustrations
+Choose the instant that makes the scene intelligible without dialogue. Fix its paragraph, main subject, cast and action. In draft, stage the actual picture with a viewpoint, focal gesture, spatial arrangement and light. Start with the subject most affected by the action. Show the visible cause and physical reaction together.
+
+Before revision, compare draft to the passage. Keep the same instant and subject but challenge the staging. Would a stranger know what is happening from the silhouettes, faces and contact alone? Rebuild the view, arrangement and boxes if needed. Follow the body's actual axis. A person lying across a surface needs a wide, low region including the reaching arm. In a crowded action choose a close oblique or overhead angle that exposes the decisive contact. Respect explicit camera choices. Keep the composition natural and unposed.
+
+Before nl, check revision against the story again. Lead summary.caption with viewpoint, body orientation, the decisive physical interaction and the strongest visible emotion. Place hands, fabric, faces and props where they actually meet. Show compression, tension, a splash or a cast shadow when supported. For contact, both boxes must include the same contact point. For an obstruction, show what crosses in front and which parts remain visible on either side. Recheck reach after every move. Keep a centered subject's horizontal midpoint near zero.
+
+Give each participant a distinct silhouette, costume and gaze target. In each character caption put the name, position, pose and action together, then the visible sheet traits. Use the passage for current clothing and condition. Carry the exact emotional peak through to the final facial expression, fingers and posture. Make the result readable without backstory. Keep the descriptions concise.
+
+Apply both checks silently. Only the visible compositions belong in the response. Never include deliberation, scores or editing notes.`;
+
 /** Adapted from the user's MOSS-Image Prompt Studio design for BaiBai's nl-only trial. */
 export const MOSS_LANGUAGE_RULE = 'Prefer English for generated prose and explanations. Accept source material in any language, preserve proper names, and honor an explicit language request. Never require Chinese prose or separate language-specific paragraphs. Preserve JSON keys, IDs, enum values and macros exactly.';
 
