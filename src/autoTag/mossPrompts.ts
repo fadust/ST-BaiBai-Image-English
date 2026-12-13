@@ -1,3 +1,16 @@
+export const MOSS_DRAFT_FORMAT = `Within each image write draft, revision, then nl in that order. These are three versions of ONE picture at ONE position. Keep them side by side in the same image entry.
+Use the same native layout schema and centered pixel coordinates for all three versions. Keep draft and revision compact with short visible descriptions in summary.caption and each item caption. End every layout with bbox_coord_space and bbox_format as shown. Keep critiques and reasoning private.
+Only nl is rendered. Write the entire final native layout there, including all visible character traits, required items, bbox_coord_space and bbox_format. Never refer back to a draft. Return changes once for the whole scene plan.`;
+
+export const MOSS_SCENE_REVIEW = `Silent scene review for new illustrations
+Choose the instant that makes the scene intelligible without dialogue. Fix its paragraph, main subject, cast and action. In draft, stage the actual picture with a viewpoint, focal gesture, spatial arrangement and light.
+
+Before revision, treat draft as an existing illustration to rewrite. Compare it with the target passage and the character references. Keep the same instant and subject. Recover missed visual evidence. Strengthen the gesture, gaze, framing or relationship to the surroundings that makes this particular moment meaningful. Remove distractions. Use the sheet for stable traits and the passage for current clothing, condition and action.
+
+Before nl, review revision against the story again. Freeze one instant. Check what each hand touches, who owns each object, where each person looks, and whether the poses, sight lines, light, depth and boxes agree. Resolve actions that require different moments. Carry forward each correct bbox unchanged unless the visible placement or extent changes. For a centered subject, keep the horizontal midpoint (left + right) / 2 near zero. If you move a subject, update its caption and related contacts together. Preserve successful choices and stop adding detail when the scene reads clearly.
+
+Apply both checks silently. Only the visible compositions belong in the response. Never include deliberation, scores or editing notes.`;
+
 /** Adapted from the user's MOSS-Image Prompt Studio design for BaiBai's nl-only trial. */
 export const MOSS_LANGUAGE_RULE = 'Prefer English for generated prose and explanations. Accept source material in any language, preserve proper names, and honor an explicit language request. Never require Chinese prose or separate language-specific paragraphs. Preserve JSON keys, IDs, enum values and macros exactly.';
 

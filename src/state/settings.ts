@@ -115,6 +115,8 @@ export interface ComfyWorkflowPreset extends SizePair {
   /** 提示词规范方言(见 SpecDialect);老预设缺该字段一律落 'comfy',不做迁移。 */
   specDialect: SpecDialect;
   nativeLayout?: boolean;
+  /** Request visual drafts and a silent review in the same native MOSS completion. */
+  refineNativeScenes?: boolean;
   /** Empty uses the workflow's default prompts from Settings. */
   promptSetId: string;
   /**
@@ -1493,6 +1495,7 @@ function normalizeWorkflowPreset(raw: unknown, seq: number): ComfyWorkflowPreset
       o.specDialect === 'moss' || o.specDialect === 'moss-anime' ? o.specDialect : 'comfy',
     promptSetId: typeof o.promptSetId === 'string' ? o.promptSetId : '',
     ...(o.nativeLayout === true ? { nativeLayout: true } : {}),
+    ...(o.refineNativeScenes === true ? { refineNativeScenes: true } : {}),
     layoutLock: normalizeLayoutLock(o.layoutLock),
   };
 }

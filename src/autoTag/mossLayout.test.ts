@@ -36,6 +36,57 @@ function plan(nl:unknown) {
   return parseImagePlan(raw,segments,1,1,layoutFrames(preset));
 }
 describe('native MOSS',()=>{
+  it('requests ordered visual drafts and silent review only for opted-in new native scenes',async()=>{
+    const ctx={chat:[{name:'Kai',mes:story}], name1:'Player',name2:'Kai',chatMetadata:{}} as unknown as STContext;
+    const old=settings.comfyui;
+    const backend=settings.defaultBackend;
+    try {
+      settings.defaultBackend='comfyui';
+      settings.comfyui={...old,workflows:[{...preset,refineNativeScenes:true}],activeWorkflowId:preset.id};
+      const messages = async (profile=autoTagProfile()) => buildAutoTagMessages(
+        ctx,0,settings.autoTag,null,undefined,'Jo and Kai','',profile,
+      );
+      const request=await messages({...autoTagProfile(),comfyPromptPair:{specification:'Custom style',thinking:'Custom final check'}});
+      const text=request.map(m=>m.content).join('\n');
+      expect(text).toContain('Custom style');
+      expect(text).toContain('Custom final check');
+      expect(text).toContain('Silent scene review');
+      expect(text).toContain('Before revision');
+      expect(text).toContain('Before nl');
+      const sample=JSON.parse(text.split('\n').find(line=>line.startsWith('{"images":'))!);
+      const image=sample.images[0];
+      expect(Object.keys(image).slice(2,5)).toEqual(['draft','revision','nl']);
+      expect(image.draft.items[0].bbox).toEqual(image.nl.items[0].bbox);
+      expect(image.revision.summary.caption).not.toBe(image.draft.summary.caption);
+      expect(encodeLayout(image.nl,layoutFrames(preset).portrait)).toContain('Mira');
+      expect(request.filter(m=>m.role==='user')).toHaveLength(1);
+      const rewrite=await messages(autoTagProfile('rewrite'));
+      expect(rewrite.map(m=>m.content).join('\n')).not.toMatch(/"draft":|Silent scene review/);
+      settings.comfyui.workflows[0].refineNativeScenes=false;
+      expect(await messages()).toEqual(rewrite);
+      settings.comfyui.workflows[0].refineNativeScenes=true;
+      settings.comfyui.workflows[0].nativeLayout=false;
+      expect(autoTagProfile().refineNativeScenes).toBeUndefined();
+      settings.defaultBackend='nai';
+      expect(autoTagProfile().refineNativeScenes).toBeUndefined();
+    } finally { settings.comfyui=old; settings.defaultBackend=backend; }
+  });
+  it('keeps drafts out of saved prompts and the encoder, and requires a valid final layout',()=>{
+    const entry={position:'P1',tag:'Jo, Kai',size:'portrait',
+      draft:{...layout,summary:{canvas:'single',caption:'draft-only marker'}},
+      revision:{...layout,summary:{canvas:'single',caption:'revision-only marker'}}};
+    const parse=(nl?:unknown)=>parseImagePlan(JSON.stringify({images:[{...entry,nl}],changes:[]}),
+      segments,1,1,layoutFrames(preset));
+    const result=parse(layout);
+    expect(result).toEqual(plan(layout));
+    expect(()=>parse()).toThrow(/native MOSS/);
+    const saved=injectImageTags(story,result.images);
+    expect(saved).not.toContain('only marker');
+    const [tag]=parseImageTags(saved);
+    const content=parseImageTagContent(tag);
+    const graph=renderWorkflowTemplate(preset.workflow,{prompt:content.tag,nl:content.nl});
+    expect(graph.join.inputs).toEqual({string_a:JSON.stringify(layout),string_b:'',delimiter:''});
+  });
   it('uses the real canvas, removes previous prompt blocks and keeps the paragraph protocol',async()=>{
     const ctx={chat:[{name:'Kai',mes:'Last night.\n<bbi_image>leaked legacy prompt</bbi_image>'},{name:'Kai',mes:story}],
       name1:'Player',name2:'Kai',chatMetadata:{}} as unknown as STContext;
@@ -51,6 +102,17 @@ describe('native MOSS',()=>{
       expect(text).toContain('"nl":{"summary"');
       expect(text).not.toMatch(/leaked legacy prompt|do not emit numeric|coherent natural-language prose in nl/);
     } finally { settings.comfyui=old; settings.defaultBackend=backend; }
+  });
+  it('recovers a missing image brace after a complete revision without guessing final content',()=>{
+    const response=(nl:unknown)=>JSON.stringify({images:[{position:'P1',tag:'Jo, Kai',draft:layout,revision:layout,nl}],changes:[]})
+      .replace('}}],"changes"','}],"changes"');
+    const compact={summary:layout.summary,items:layout.items};
+    const raw=response(compact);
+    expect(()=>JSON.parse(raw)).toThrow();
+    expect(parseImagePlan(raw,segments,1,1,layoutFrames(preset))).toEqual(plan(layout));
+    expect(()=>parseImagePlan(raw,segments,1,1)).toThrow();
+    expect(()=>parseImagePlan(response({...compact,bbox_format:'xyxy'}),segments,1,1,layoutFrames(preset))).toThrow();
+    expect(()=>parseImagePlan(response({...compact,items:[]}),segments,1,1,layoutFrames(preset))).toThrow();
   });
   it('round trips through chat, preview, editor and combined encoder with no duplicate style or names',()=>{
     const saved=injectImageTags(story,plan(layout).images);

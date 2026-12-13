@@ -586,6 +586,15 @@ function applyAssist() {
         <p v-else class="bbi-field-hint wf-switch-hint">
           MOSS uses a full natural-language picture description in %nl%, preferably English, with appearance from the character sheet. Dynamic negatives are not requested.
         </p>
+        <template v-if="isMossDialect && active.nativeLayout">
+          <label class="bbi-switch-row">
+            <span class="bbi-field-label">Refine new scenes</span>
+            <input v-model="active.refineNativeScenes" type="checkbox" class="bbi-checkbox" />
+          </label>
+          <p class="bbi-field-hint wf-switch-hint">
+            Draft, review and revise each new scene in one planner request. Drafts use extra tokens and appear in Request History. Only the final layout goes to ComfyUI. Manual rewrites stay unchanged.
+          </p>
+        </template>
 
         <ComfyPromptSets :key="active.id" :workflow="active" />
 

@@ -108,7 +108,25 @@ function jsonObjects(raw: string): string[] {
   return candidates;
 }
 
-function parseObject(raw: string): Record<string, unknown> {
+// A nested MOSS completion can close the last layout but omit the enclosing
+// image brace before changes. Only recover this observed boundary. Require the
+// whole response to parse and leave the final layout subject to normal checks.
+function recoverDraftEnvelope(candidate: string): Record<string, unknown> | undefined {
+  const fixed = candidate.replace(/\}\s*(?=\]\s*,\s*"changes"\s*:)/, '}}');
+  if (fixed === candidate) return;
+  try {
+    const plan = JSON.parse(fixed);
+    const image = Array.isArray(plan?.images) && plan.images.at(-1);
+    if (!image?.draft?.items || !image.revision?.items || !Array.isArray(image.nl?.items)) return;
+    // The requested frame and coordinate convention are fixed for every pass.
+    image.nl = {bbox_coord_space:'abs_centralized', bbox_format:'yxyx', ...image.nl};
+    return plan;
+  } catch {
+    return;
+  }
+}
+
+function parseObject(raw: string, nativeLayout = false): Record<string, unknown> {
   for (const candidate of jsonObjects(raw)) {
     try {
       const value: unknown = JSON.parse(candidate);
@@ -116,6 +134,10 @@ function parseObject(raw: string): Record<string, unknown> {
         return value as Record<string, unknown>;
       }
     } catch {
+      if (nativeLayout) {
+        const recovered = recoverDraftEnvelope(candidate);
+        if (recovered) return recovered;
+      }
       // Try the next candidate JSON block.
     }
   }
@@ -173,7 +195,7 @@ export function parseImagePlan(
   layout?: LayoutFrames,
   lockedSize?: Orientation | null,
 ): ImagePlan {
-  const parsed = parseObject(raw);
+  const parsed = parseObject(raw, !!layout);
   const sourceText = segments.map(segment => segment.text).join('\n');
   if (!Array.isArray(parsed.images)) throw new Error('AI returned JSON missing images array');
   const normalizedMax = Math.max(1, Math.floor(Number(maxImages)) || 1);
