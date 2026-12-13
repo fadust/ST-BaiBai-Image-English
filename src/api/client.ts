@@ -272,6 +272,7 @@ async function requestCompletionAtUrl(
   );
 
   let receivedUsage: LlmUsage | undefined;
+  let responseText: string | undefined;
   try {
     const result = await withTimeout(timeoutSec, opts.signal, 'Auxiliary API request', async signal => {
       const resp = await fetch(GENERATE_URL, {
@@ -305,6 +306,7 @@ async function requestCompletionAtUrl(
     });
 
     // Validation comes before recording history: a failed validation → falls into catch and is recorded as a failure, never giving the false impression of "HTTP success"
+    responseText = result;
     opts.validate?.(result);
 
     if (historyId !== null) {
@@ -324,7 +326,7 @@ async function requestCompletionAtUrl(
   } catch (e) {
     if (historyId !== null) {
       const aborted = e instanceof DOMException && e.name === 'AbortError';
-      safeHistory(() => failLlm(historyId, e instanceof Error ? e.message : String(e), aborted, receivedUsage));
+      safeHistory(() => failLlm(historyId, e instanceof Error ? e.message : String(e), aborted, receivedUsage, responseText));
     }
     throw e;
   }
@@ -451,10 +453,12 @@ export async function requestViaMainApi(messages: ChatMsg[], opts: RequestOption
     }),
   );
 
+  let responseText: string | undefined;
   try {
     const content = (await ctx.generateRaw({ prompt: messages, responseLength: MAIN_API_RESPONSE_LENGTH }))?.trim();
     if (!content) throw new ApiError('The main API returned no content');
     // Same rule as the secondary API: a failed validation is recorded as a failure, not a "success"
+    responseText = content;
     opts.validate?.(content);
     if (historyId !== null) {
       safeHistory(() =>
@@ -471,7 +475,7 @@ export async function requestViaMainApi(messages: ChatMsg[], opts: RequestOption
   } catch (e) {
     if (historyId !== null) {
       const aborted = e instanceof DOMException && e.name === 'AbortError';
-      safeHistory(() => failLlm(historyId, e instanceof Error ? e.message : String(e), aborted));
+      safeHistory(() => failLlm(historyId, e instanceof Error ? e.message : String(e), aborted, undefined, responseText));
     }
     throw e;
   }

@@ -44,29 +44,66 @@ function caption(value: unknown): boolean {
   return typeof value === 'string' && !!value.trim();
 }
 
-/** Validate before the runner accepts a response, so invalid layouts retry
- * through the existing planner rather than becoming prose-only image jobs. */
-export function encodeLayout(input: unknown, frame?: ImageSize): string {
+// Only the planner knows the canvas. Intersect the visible rectangle with it.
+// Don't turn an entirely offscreen or collapsed subject into a sliver at the edge.
+function visibleBox(box: unknown, frame?: ImageSize): number[] | undefined {
+  if (!Array.isArray(box) || box.length !== 4 || !box.every(Number.isSafeInteger)) return;
+  let [top,left,bottom,right] = box;
+  if (frame) {
+    const x = Math.floor(frame.width / 2);
+    const y = Math.floor(frame.height / 2);
+    [top,bottom] = [Math.max(-y, Math.min(top,bottom)), Math.min(y, Math.max(top,bottom))];
+    [left,right] = [Math.max(-x, Math.min(left,right)), Math.min(x, Math.max(left,right))];
+  }
+  if (top < bottom && left < right) return [top,left,bottom,right];
+}
+
+// A revision may reorder the cast. Reuse only geometry, never a draft caption,
+// and never choose a character by array index.
+function priorBox(item: Record<string, unknown>, items: unknown[], prior: unknown, frame: ImageSize) {
+  if (!record(prior) || !Array.isArray(prior.items) ||
+      (prior.bbox_format && prior.bbox_format !== 'yxyx') ||
+      (prior.bbox_coord_space && prior.bbox_coord_space !== 'abs_centralized')) return;
+  const name = (value: unknown) => typeof value === 'string' ? value.trim().match(/^[\p{L}\p{N}'’-]+/u)?.[0] : undefined;
+  const key = name(item.caption);
+  const matches = (other: unknown) => {
+    if (!record(other) || other.label !== item.label) return false;
+    if (item.label === 'text') return other.text === item.text;
+    if (item.label === 'object') return true; // Only a single shared object in both versions.
+    return !!key && !/^(?:the|a|an)$/i.test(key) && name(other.caption) === key;
+  };
+  const candidates = prior.items.filter(matches);
+  if (candidates.length === 1 && items.filter(matches).length === 1) return visibleBox(candidates[0].bbox,frame);
+}
+
+/** Preserve the final layout. Try local geometry recovery before a planner retry. */
+export function encodeLayout(input: unknown, frame?: ImageSize, priorLayouts: unknown[] = []): string {
   const data: unknown = typeof input === 'string' && input.trimStart().startsWith('{') ? JSON.parse(input) : input;
   if (!record(data) || !record(data.summary) || data.summary.canvas !== 'single' ||
       !caption(data.summary.caption) || !Array.isArray(data.items) || !data.items.length ||
       data.bbox_coord_space !== 'abs_centralized' || data.bbox_format !== 'yxyx') {
     throw new Error('Expected a native MOSS layout with summary, items and centered yxyx boxes.');
   }
-  const items = data.items.map((item: unknown, i: number) => {
+  const sourceItems = data.items;
+  const items = sourceItems.map((item: unknown, i: number) => {
     if (!record(item) || typeof item.label !== 'string' || !['object','character','text'].includes(item.label) ||
         !caption(item.caption) || (item.label === 'text' && !caption(item.text))) {
       throw new Error('Invalid MOSS item at index ' + i);
     }
-    const box = item.bbox;
-    if (!Array.isArray(box) || box.length !== 4 || !box.every(Number.isInteger)) {
-      throw new Error('MOSS bbox must contain four integers at index ' + i);
+    let bbox = visibleBox(item.bbox,frame);
+    if (!bbox && frame) {
+      for (const prior of priorLayouts) {
+        bbox = priorBox(item,sourceItems,prior,frame);
+        if (bbox) break;
+      }
     }
-    const [top,left,bottom,right] = box;
-    if (top >= bottom || left >= right || (frame && (
-      top < -frame.height/2 || bottom > frame.height/2 || left < -frame.width/2 || right > frame.width/2
-    ))) throw new Error('Empty or out-of-frame MOSS bbox at index ' + i);
-    const {label, caption: description, bbox, tags, palette} = item;
+    if (!bbox) {
+      const raw = Array.isArray(item.bbox) && item.bbox.length === 4 && item.bbox.every(Number.isFinite)
+        ? JSON.stringify(item.bbox) : 'missing or malformed';
+      const canvas = frame ? ' on ' + frame.width + ' × ' + frame.height : '';
+      throw new Error('Unusable MOSS bbox for ' + item.label + ' at index ' + i + canvas + ' ' + raw);
+    }
+    const {label, caption: description, tags, palette} = item;
     return { label, caption: description, bbox, tags, palette, text: label === 'text' ? item.text : undefined };
   });
   const {canvas, caption: scene, meta, palette} = data.summary;
@@ -78,7 +115,9 @@ export function encodeLayout(input: unknown, frame?: ImageSize): string {
 export function layoutRules(frames: LayoutFrames, lock: Orientation | null): string {
   const sizes = (['portrait','landscape'] as const).filter(size => !lock || size === lock).map(size => {
     const {width:w,height:h} = frames[size];
-    return size + ' = ' + w + ' × ' + h + ' pixels, full frame [' + [-h/2,-w/2,h/2,w/2].join(',') + ']';
+    const y = Math.floor(h/2), x = Math.floor(w/2);
+    return size + ' = ' + w + ' × ' + h + ' pixels, full frame [' + [-y,-x,y,x].join(',') +
+      ']. For every version use ' + (-y) + ' ≤ top < bottom ≤ ' + y + ' and ' + (-x) + ' ≤ left < right ≤ ' + x;
   });
   return [
     'The layout instructions govern the object INSIDE each image.nl. Keep the outer images and changes arrays.',

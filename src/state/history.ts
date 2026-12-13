@@ -228,12 +228,13 @@ export function cacheHitRate(record: Pick<LlmRecord, 'promptTokens' | 'cacheRead
  * Request failed or was cancelled. aborted and error are separate: the former is a user cancel, not a fault,
  * so the UI uses a neutral colour, not red.
  */
-export function failLlm(id: number, message: string, aborted = false, usage?: LlmUsage): void {
+export function failLlm(id: number, message: string, aborted = false, usage?: LlmUsage, response?: string): void {
   const record = find(id);
   if (record?.kind !== 'llm') return;
   record.status = aborted ? 'aborted' : 'error';
   record.durationMs = Date.now() - record.startedAt;
   record.error = aborted ? '' : message;
+  if (!aborted && response) record.response = truncate(response);
   // The provider can report usage for a response rejected by the caller's validator.
   if (usage) Object.assign(record, usage);
 }

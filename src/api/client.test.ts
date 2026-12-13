@@ -275,7 +275,7 @@ describe('validate: history success = the caller acceptance passed', () => {
     expect(h.finishLlm).not.toHaveBeenCalled();
     expect(h.failLlm).toHaveBeenCalledWith(1, '协议不合法', false, {
       promptTokens: 5, completionTokens: 7, cacheReadTokens: null,
-    });
+    }, '答案文本');
   });
 
   it('validate must never be called when HTTP fails', async () => {

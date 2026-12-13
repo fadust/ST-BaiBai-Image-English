@@ -256,12 +256,12 @@ describe('cache hit rate', () => {
     expect(cacheHitRate(record)).toBe(rate);
   });
 
-  it('retains the reported usage when caller validation rejects an API response', () => {
+  it('retains the rejected response and usage without marking validation as a success', () => {
     const id = llm();
-    failLlm(id, 'Invalid plan', false, { promptTokens: 100, completionTokens: 6, cacheReadTokens: 75 });
+    failLlm(id, 'Invalid plan', false, { promptTokens: 100, completionTokens: 6, cacheReadTokens: 75 }, '{"images":null}');
     const record = records[0] as LlmRecord;
     expect(record.status).toBe('error');
-    expect(record.response).toBe('');
+    expect(record.response).toBe('{"images":null}');
     expect(record.completionTokens).toBe(6);
     expect(cacheHitRate(record)).toBe(0.75);
   });

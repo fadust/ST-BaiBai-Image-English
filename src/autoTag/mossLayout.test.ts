@@ -98,6 +98,7 @@ describe('native MOSS',()=>{
       expect(autoTagProfile().lockedSize).toBe('portrait');
       const text=(await buildAutoTagMessages(ctx,1,{...settings.autoTag,contextMessages:2},null)).map(m=>m.content).join('\n');
       expect(text).toContain('832 × 1216');
+      expect(text).toContain('-608 ≤ top < bottom ≤ 608 and -416 ≤ left < right ≤ 416');
       expect(text).toContain('Last night.');
       expect(text).toContain('"nl":{"summary"');
       expect(text).not.toMatch(/leaked legacy prompt|do not emit numeric|coherent natural-language prose in nl/);
@@ -128,11 +129,53 @@ describe('native MOSS',()=>{
     expect(promptOnlyMessages(content,'Change shirt')[0].content).toContain('native MOSS');
     expect(parsePromptOnlyReply(JSON.stringify({...content,nl:layout}),content).nl).toBe(json);
   });
-  it('rejects prose, inverted boxes and boxes outside the frame',()=>{
+  it('repairs overlapping overflow and reversed endpoints at indices 0, 1 and 3 before ComfyUI',()=>{
+    const nl={...layout,items:[
+      {...layout.items[0],bbox:[-695,-500,502,-18]},
+      {...layout.items[1],bbox:[502,469,-470,20]},
+      layout.items[2],
+      {label:'object',caption:'Bowl.',bbox:[490,-125,680,40]},
+    ]};
+    const result=plan(nl);
+    const saved=injectImageTags(story,result.images);
+    const content=parseImageTagContent(parseImageTags(saved)[0]);
+    const rendered=renderWorkflowTemplate(preset.workflow,{prompt:content.tag,nl:content.nl});
+    const fixed=JSON.parse((rendered.join.inputs as {string_a:string}).string_a);
+    expect(fixed.items).toEqual([
+      {...layout.items[0],bbox:[-608,-416,502,-18]}, layout.items[1], layout.items[2],
+      {...nl.items[3],bbox:[490,-125,608,40]},
+    ]);
+    expect(nl.items[0].bbox[0]).toBe(-695);
+  });
+  it('recovers collapsed or completely offscreen boxes by name, preserving final captions and order',()=>{
+    const nl={...layout,items:[
+      {...layout.items[1],caption:'Kai looks up.',bbox:[100,540,500,620]},
+      {...layout.items[0],caption:'Jo waves.',bbox:[-90,0,190,0]},
+    ]};
+    const revision={...layout,items:[{...layout.items[1],bbox:[-400,30,530,370]}]};
+    const entry={position:'P1',tag:'Jo, Kai',size:'portrait',draft:layout,revision,nl};
+    const parsed=parseImagePlan(JSON.stringify({images:[entry]}),segments,1,1,layoutFrames(preset));
+    expect(JSON.parse(parsed.images[0].nl).items).toEqual([
+      {...nl.items[0],bbox:revision.items[0].bbox},{...nl.items[1],bbox:layout.items[0].bbox},
+    ]);
+    const other={...entry,draft:revision,nl:{...nl,items:[nl.items[1]]}};
+    expect(()=>parseImagePlan(JSON.stringify({images:[other]}),segments,1,1,layoutFrames(preset)))
+      .toThrow(/index 0 on 832 × 1216 .*0,190,0/);
+  });
+  it('accepts a complete unwrapped native image or a plan after a draft, never a bare layout',()=>{
+    const entry={position:'P1',tag:'Jo, Kai',size:'portrait',nl:layout};
+    const read=(raw:string)=>parseImagePlan(raw,segments,1,1,layoutFrames(preset));
+    expect(read(JSON.stringify(entry))).toEqual(plan(layout));
+    expect(read(JSON.stringify(layout)+'\n'+JSON.stringify({images:[entry]}))).toEqual(plan(layout));
+    expect(()=>read(JSON.stringify(layout))).toThrow(/missing images/);
+    expect(()=>read(JSON.stringify({images:[entry]}).slice(0,-1))).toThrow();
+  });
+  it('rejects prose and unusable boxes without evidence of a valid position',()=>{
     expect(()=>plan('regular prose')).toThrow(/native MOSS/);
-    for(const bbox of [[40,0,10,80],[-35,-490,55,190]]) {
+    for(const bbox of [[40,0,40,80],[-35,-490,55,-440],[0,1.5,2,3]]) {
       expect(()=>plan({...layout,items:[{...layout.items[0],bbox}]})).toThrow(/bbox/);
     }
+    expect(()=>encodeLayout({...layout,items:[{...layout.items[0],bbox:[40,0,10,80]}]})).toThrow(/bbox/);
   });
   it('keeps legacy prose and dynamic dimensions intact',()=>{
     const res=renderWorkflowTemplate(preset.workflow,{prompt:'Kai',nl:'regular prose'});

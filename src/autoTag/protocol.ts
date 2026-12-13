@@ -127,11 +127,15 @@ function recoverDraftEnvelope(candidate: string): Record<string, unknown> | unde
 }
 
 function parseObject(raw: string, nativeLayout = false): Record<string, unknown> {
+  let first: Record<string, unknown> | undefined;
   for (const candidate of jsonObjects(raw)) {
     try {
       const value: unknown = JSON.parse(candidate);
       if (value && typeof value === 'object' && !Array.isArray(value)) {
-        return value as Record<string, unknown>;
+        const parsed = value as Record<string, unknown>;
+        if (!nativeLayout || Array.isArray(parsed.images)) return parsed;
+        // A separate draft can precede the complete plan. Prefer the envelope.
+        first ??= parsed;
       }
     } catch {
       if (nativeLayout) {
@@ -141,6 +145,7 @@ function parseObject(raw: string, nativeLayout = false): Record<string, unknown>
       // Try the next candidate JSON block.
     }
   }
+  if (first) return first;
   throw new Error('AI did not return a parsable JSON object');
 }
 
@@ -195,7 +200,14 @@ export function parseImagePlan(
   layout?: LayoutFrames,
   lockedSize?: Orientation | null,
 ): ImagePlan {
-  const parsed = parseObject(raw, !!layout);
+  let parsed = parseObject(raw, !!layout);
+  // Accept a complete single image returned directly. Never infer a paragraph
+  // or use draft/revision as the final layout.
+  if (layout && maxImages === 1 && !('images' in parsed) && typeof parsed.position === 'string' &&
+      typeof parsed.tag === 'string' && parsed.nl && typeof parsed.nl === 'object' &&
+      !/"images"\s*:/.test(raw)) {
+    parsed = {images:[parsed], changes:parsed.changes};
+  }
   const sourceText = segments.map(segment => segment.text).join('\n');
   if (!Array.isArray(parsed.images)) throw new Error('AI returned JSON missing images array');
   const normalizedMax = Math.max(1, Math.floor(Number(maxImages)) || 1);
@@ -222,7 +234,7 @@ export function parseImagePlan(
     if (!tag) throw new Error(`images[${index}].tag cannot be empty`);
     // Also accept orientation / aspect from older planners.
     const size = lockedSize ?? normalizeOrientation(entry.size ?? entry.orientation ?? entry.aspect);
-    const nl = sanitizeContent(layout ? encodeLayout(entry.nl, layout[size]) : entry.nl, 'nl', index);
+    const nl = sanitizeContent(layout ? encodeLayout(entry.nl, layout[size], [entry.revision, entry.draft]) : entry.nl, 'nl', index);
     const negative = sanitizeContent(entry.negative ?? entry.negative_prompt, 'negative', index);
     const characters = sanitizeCharacters(entry.characters, index);
     for (const character of characters) character.name = sourceName(character.name, sourceText);
