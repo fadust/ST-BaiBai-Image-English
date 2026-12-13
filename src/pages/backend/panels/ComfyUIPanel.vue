@@ -576,10 +576,16 @@ function applyAssist() {
           <span class="bbi-field-label">Prompt dialect</span>
           <BbiSelect v-model="specDialectSel" :options="specDialectOptions" aria-label="Prompt specification" />
         </div>
-        <p class="bbi-field-hint wf-switch-hint">
+        <label v-if="isMossDialect" class="bbi-switch-row">
+          <span class="bbi-field-label">Native MOSS layout</span>
+          <input v-model="active.nativeLayout" type="checkbox" class="bbi-checkbox" />
+        </label>
+        <p v-if="isMossDialect && active.nativeLayout" class="bbi-field-hint wf-switch-hint">
+          New scene prompts use centered pixel boxes and send the layout JSON alone to the positive encoder. Existing prose images keep their original prompts.
+        </p>
+        <p v-else class="bbi-field-hint wf-switch-hint">
           MOSS uses a full natural-language picture description in %nl%, preferably English, with appearance from the character sheet. Dynamic negatives are not requested.
         </p>
-        <p v-if="isMossDialect" class="bbi-field-hint wf-switch-hint">Picture-only trial: one moment per image, with spatial layout described in prose. Legacy panel settings are preserved but inactive.</p>
 
         <ComfyPromptSets :key="active.id" :workflow="active" />
 

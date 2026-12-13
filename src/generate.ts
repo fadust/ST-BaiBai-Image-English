@@ -33,6 +33,7 @@ import {
   naiSupportsCharacterPrompts,
 } from '@/backends/nai';
 import { effectiveOrientation, parseSize, pickSize, type Orientation } from '@/backends/size';
+import { fixedLatentSize } from '@/backends/mossLayout';
 import { acquireNaiSlot } from '@/floor/genQueue';
 import type { GenerationMeta } from '@/generationMeta';
 import { activeComfyPreset, activeNaiEndpoint, activeOrientationLock, effectiveComfyConn, effectiveNai, settings, type BackendId } from '@/state/settings';
@@ -266,7 +267,7 @@ export async function generateImage(
     } else {
       const conn = effectiveComfyConn();
       // 尺寸解析口径与 generateComfyImage 一致（未解析出时 0 = 用工作流自带尺寸）。
-      const px = parseSize(pickSize(conn, size));
+      const px = fixedLatentSize(conn) ?? parseSize(pickSize(conn, size));
       const width = px?.width ?? 0;
       const height = px?.height ?? 0;
       // 与 generateComfyImage 内部同一对纯函数、同一份取值:算出来的就是发出去的那条。

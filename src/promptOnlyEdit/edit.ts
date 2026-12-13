@@ -3,6 +3,7 @@ import type { ImageCharacterPrompt } from '@/autoTag/protocol';
 import { activeComfyPreset, getTagGenChannel, settings } from '@/state/settings';
 import { DEFAULT_MOSS_SPEC, DEFAULT_MOSS_ANIME_SPEC, MOSS_LANGUAGE_RULE } from '@/autoTag/mossPrompts';
 import { containsTagMarkup, type ImageTagContent } from '@/st/imageTagRegex';
+import { encodeLayout, isLayoutText } from '@/backends/mossLayout';
 
 
 
@@ -19,13 +20,16 @@ const SYSTEM = [
 export function promptOnlyMessages(content: ImageTagContent, hint: string): ChatMsg[] {
   const dialect = settings.defaultBackend === 'comfyui' ? activeComfyPreset().specDialect : 'comfy';
   const moss = dialect === 'moss' || dialect === 'moss-anime';
-  const system = moss
+  const native = isLayoutText(content.nl);
+  const system = native
+    ? 'Edit the supplied JSON draft only. Return the complete object with the same fields. Keep nl as a native MOSS layout object with summary, items, abs_centralized yxyx boxes. Preserve all unaffected details, names, size and coordinates. No markup or commentary.'
+    : moss
     ? [SYSTEM, dialect === 'moss' ? DEFAULT_MOSS_SPEC : DEFAULT_MOSS_ANIME_SPEC, MOSS_LANGUAGE_RULE,
       'EDITOR OUTPUT OVERRIDE: Return the same single prompt object supplied below, not images/changes or Studio fields. Write the complete picture in nl, adding nl if empty; tag is only a short subject reference. The current draft is your only appearance reference; do not claim access to a character sheet. Preserve characters and size. Prefer English unless the user requests another language. Picture only: never add lettering, speech bubbles or thought bubbles.'].join('\n\n')
     : SYSTEM;
   const current = {
     tag: content.tag,
-    nl: content.nl,
+    nl: native ? JSON.parse(encodeLayout(content.nl)) : content.nl,
     negative: content.negative,
     characters: content.characters.map(({ name, tag, nl }) => ({ name, tag, nl })),
     size: content.size,
@@ -67,7 +71,7 @@ export function parsePromptOnlyReply(raw: string, original: ImageTagContent): Im
   }
   const next: ImageTagContent = {
     tag: oneLine(data.tag, original.tag),
-    nl: oneLine(data.nl, original.nl),
+    nl: isLayoutText(original.nl) ? encodeLayout(data.nl) : oneLine(data.nl, original.nl),
     negative: oneLine(data.negative, original.negative),
     characters,
     size: data.size === 'portrait' || data.size === 'landscape' ? data.size : original.size,

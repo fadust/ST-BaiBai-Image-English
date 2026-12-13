@@ -114,6 +114,7 @@ export interface ComfyWorkflowPreset extends SizePair {
   orientationLock: OrientationLock;
   /** 提示词规范方言(见 SpecDialect);老预设缺该字段一律落 'comfy',不做迁移。 */
   specDialect: SpecDialect;
+  nativeLayout?: boolean;
   /** Empty uses the workflow's default prompts from Settings. */
   promptSetId: string;
   /**
@@ -1491,6 +1492,7 @@ function normalizeWorkflowPreset(raw: unknown, seq: number): ComfyWorkflowPreset
     specDialect:
       o.specDialect === 'moss' || o.specDialect === 'moss-anime' ? o.specDialect : 'comfy',
     promptSetId: typeof o.promptSetId === 'string' ? o.promptSetId : '',
+    ...(o.nativeLayout === true ? { nativeLayout: true } : {}),
     layoutLock: normalizeLayoutLock(o.layoutLock),
   };
 }

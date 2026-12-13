@@ -16,7 +16,11 @@ New controls and AI instructions use natural English. Names and saved-data keys 
 
 ## ComfyUI image controls
 
-MOSS realistic and anime now share a full natural-language prompt design in `nl`, preferably English, with character-sheet appearance and picture-only output. See the [MOSS trial guide](docs/MOSS-NL-TRIAL.md) for migration and a one-scene test.
+MOSS and MOSS Anime use [natural-language prompts](docs/MOSS-NL-TRIAL.md) by default. To generate spatially structured prompts, open **Backend → ComfyUI → Workflow**, choose a MOSS dialect and turn on **Native MOSS layout** for that workflow. Use a new scene or an AI scene rewrite to try it. Redraw keeps the saved prompt, including older prose.
+
+Native mode keeps BaiBai's image positions and character updates. Each image's `nl` contains a MOSS object with `summary`, `items` and centered pixel boxes in top, left, bottom, right order. The planner receives the actual dimensions when a sampler is linked directly to a fixed empty latent, otherwise it uses the preset sizes. Check those sizes if your graph calculates its canvas elsewhere. Invalid layouts trigger the existing planner retry policy.
+
+For custom workflows, route a positive text input containing `%nl%` or `%prompt%` directly to the encoder. The extension substitutes the entire object once and bypasses style prefixes in a directly connected **StringConcatenate**. Put desired styles in the layout specification. Check **Request History** for the final JSON. Other custom nodes that modify text downstream can still affect it.
 
 Under **Backend → Workflow**, custom API workflows show the image model, up to 12 editable LoRA slots with individual strengths, sampler, scheduler, steps, and CFG. Lists come from your connected ComfyUI server. You can also enter file names directly. Changes save to the selected workflow preset.
 

@@ -1,4 +1,5 @@
 import { normalizeOrientation, type Orientation } from '@/backends/size';
+import { encodeLayout, type LayoutFrames } from '@/backends/mossLayout';
 import type { TargetSegment } from '@/autoTag/clean';
 import { FORBIDDEN_SUBTAG, serializeImageTag } from '@/st/imageTagRegex';
 import {
@@ -169,6 +170,8 @@ export function parseImagePlan(
   segments: TargetSegment[],
   minImages: number,
   maxImages: number,
+  layout?: LayoutFrames,
+  lockedSize?: Orientation | null,
 ): ImagePlan {
   const parsed = parseObject(raw);
   const sourceText = segments.map(segment => segment.text).join('\n');
@@ -195,12 +198,12 @@ export function parseImagePlan(
     // Tolerates models returning a prompt key per the old protocol/habit
     const tag = sanitizeContent(entry.tag ?? entry.prompt, 'tag', index);
     if (!tag) throw new Error(`images[${index}].tag cannot be empty`);
-    const nl = sanitizeContent(entry.nl, 'nl', index);
+    // Also accept orientation / aspect from older planners.
+    const size = lockedSize ?? normalizeOrientation(entry.size ?? entry.orientation ?? entry.aspect);
+    const nl = sanitizeContent(layout ? encodeLayout(entry.nl, layout[size]) : entry.nl, 'nl', index);
     const negative = sanitizeContent(entry.negative ?? entry.negative_prompt, 'negative', index);
     const characters = sanitizeCharacters(entry.characters, index);
     for (const character of characters) character.name = sourceName(character.name, sourceText);
-    // Tolerates models returning orientation / aspect keys out of habit
-    const size = normalizeOrientation(entry.size ?? entry.orientation ?? entry.aspect);
     images.push({ position, sourceLine, tag, nl, negative, characters, size });
   }
 

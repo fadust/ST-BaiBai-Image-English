@@ -1,4 +1,5 @@
 import { LEGACY_MOSS_ANIME_POSITIVE } from '@/state/legacyMossPrompts';
+import { encodeLayout, isLayoutText } from './mossLayout';
 /**
  * ComfyUI 简易模式:选模型/LoRA + 填基础参数,插件把预设组装成 API 工作流。
  *
@@ -517,6 +518,7 @@ function joinParts(...parts: (string | undefined)[]): string {
  */
 export function composePositive(simple: ComfySimpleConfig, values: SimpleGenValues): string {
   const nl = (values.nl ?? '').trim();
+  if (isLayoutText(nl)) return encodeLayout(nl);
   if (isMossTemplate(simple.template)) {
     return joinParts(simple.positive, values.prompt, nl, values.appearance);
   }

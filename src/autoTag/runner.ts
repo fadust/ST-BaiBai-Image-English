@@ -363,6 +363,8 @@ async function runForFloor(floor: number, opts: RunOptions = {}): Promise<boolea
             preparedTarget.segments,
             promptOptions.minImages,
             promptOptions.maxImages,
+            profile.layout,
+            profile.lockedSize,
           );
           // A single-slot rewrite ignores this run's changes and doesn't validate the profile nl; validating it would waste retries
           // on changes that will be discarded anyway. When NAI natural language is off the protocol asks for no nl, so it isn't validated either.
@@ -471,7 +473,7 @@ async function runForFloor(floor: number, opts: RunOptions = {}): Promise<boolea
         lockedNames,
       );
       if (tagRes.text) image.tag = tagRes.text;
-      if (image.nl) {
+      if (image.nl && !profile.layout) {
         const nlRes = applyPositionedCharRefs(
           image.nl,
           anchors.entries,
