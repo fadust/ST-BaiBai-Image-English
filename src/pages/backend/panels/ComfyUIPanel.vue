@@ -36,6 +36,7 @@ import ComfyPromptSets from './ComfyPromptSets.vue';
 import ComfyWorkflowControls from './ComfyWorkflowControls.vue';
 import {
   activeComfyPreset,
+  usesAnimeG25,
   effectiveComfyConn,
   newComfyWorkflow,
   ORIENTATION_LOCKS,
@@ -60,6 +61,7 @@ const inUse = computed(() => settings.defaultBackend === 'comfyui');
 
 /** Current preset. settings is reactive, so its fields can be bound with v-model for in-place editing. */
 const active = computed(() => activeComfyPreset());
+const animeG25 = computed(() => usesAnimeG25(active.value));
 
 const workflowOptions = computed(() =>
   settings.comfyui.workflows.map(w => ({ value: w.id, label: w.name || 'Unnamed workflow' })),
@@ -581,7 +583,7 @@ function applyAssist() {
           <input v-model="active.nativeLayout" type="checkbox" class="bbi-checkbox" />
         </label>
         <p v-if="isMossDialect && active.nativeLayout" class="bbi-field-hint wf-switch-hint">
-          New scene prompts use centered pixel boxes and send the layout JSON alone to the positive encoder. Existing prose images keep their original prompts.
+          Native layouts use centered pixel boxes. Use %prompt% and %nl% together for character tags and layout JSON, or %nl% alone for just the layout.
         </p>
         <p v-else class="bbi-field-hint wf-switch-hint">
           MOSS uses a full natural-language picture description in %nl%, preferably English, with appearance from the character sheet. Dynamic negatives are not requested.
@@ -592,12 +594,20 @@ function applyAssist() {
             <input v-model="active.refineNativeScenes" type="checkbox" class="bbi-checkbox" />
           </label>
           <p class="bbi-field-hint wf-switch-hint">
-            Draft, review and revise each new scene in one planner request. Drafts use extra tokens and appear in Request History. Only the final layout goes to ComfyUI. Manual rewrites stay unchanged.
+            Draft, review and revise each new scene in one planner request. Drafts appear in Request History and stay out of ComfyUI. Manual rewrites stay unchanged.
           </p>
           <template v-if="active.refineNativeScenes">
             <label class="bbi-switch-row">
+              <span class="bbi-field-label">{{ animeG25 ? 'Keep the cast for this beat' : 'Keep the full cast' }}</span>
+              <input v-model="active.fullCastScenes" type="checkbox" class="bbi-checkbox" @change="active.focusNativeGesture = false" />
+            </label>
+            <p class="bbi-field-hint wf-switch-hint">
+              <template v-if="animeG25">Include the people driving the action and witnesses whose reactions matter. Include everyone for a group moment.</template>
+              <template v-else>Frame all participants together, including the player when present. Give each person a distinct position and action.</template>
+            </p>
+            <label class="bbi-switch-row">
               <span class="bbi-field-label">Focus on a gesture</span>
-              <input v-model="active.focusNativeGesture" type="checkbox" class="bbi-checkbox" />
+              <input v-model="active.focusNativeGesture" type="checkbox" class="bbi-checkbox" @change="active.fullCastScenes = false" />
             </label>
             <p class="bbi-field-hint wf-switch-hint">
               Favor close-ups of a face, hands and the object they touch. Other people may be cropped out. Leave off when several reactions matter.

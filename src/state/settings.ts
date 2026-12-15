@@ -118,6 +118,7 @@ export interface ComfyWorkflowPreset extends SizePair {
   /** Request visual drafts and a silent review in the same native MOSS completion. */
   refineNativeScenes?: boolean;
   focusNativeGesture?: boolean;
+  fullCastScenes?: boolean;
   /** Empty uses the workflow's default prompts from Settings. */
   promptSetId: string;
   /**
@@ -1305,6 +1306,13 @@ export function comfyPromptSetFor(preset: ComfyWorkflowPreset): ComfyPromptSet |
   );
 }
 
+// The spec header opts a native anime preset into the matching planner contract.
+export function usesAnimeG25(preset: ComfyWorkflowPreset): boolean {
+  if (!preset.nativeLayout || preset.specDialect !== 'moss-anime') return false;
+  const pair = comfyPromptSetFor(preset) ?? defaultComfyPromptPair(preset.specDialect, settings.autoTag.prompts);
+  return /^MOSS ANIME \| G(?:25|26)\b/.test(pair.specification.trimStart());
+}
+
 export function defaultComfyPromptPair(
   dialect: SpecDialect,
   prompts?: AutoTagPrompts,
@@ -1498,6 +1506,7 @@ function normalizeWorkflowPreset(raw: unknown, seq: number): ComfyWorkflowPreset
     ...(o.nativeLayout === true ? { nativeLayout: true } : {}),
     ...(o.refineNativeScenes === true ? { refineNativeScenes: true } : {}),
     ...(o.focusNativeGesture === true ? { focusNativeGesture: true } : {}),
+    ...(o.fullCastScenes === true ? { fullCastScenes: true } : {}),
     layoutLock: normalizeLayoutLock(o.layoutLock),
   };
 }

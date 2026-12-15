@@ -108,11 +108,16 @@ function jsonObjects(raw: string): string[] {
   return candidates;
 }
 
-// A nested MOSS completion can close the last layout but omit the enclosing
-// image brace before changes. Only recover this observed boundary. Require the
-// whole response to parse and leave the final layout subject to normal checks.
+// Only recover observed delimiter errors at the summary or enclosing image.
+// The full response must parse and pass normal layout validation.
 function recoverDraftEnvelope(candidate: string): Record<string, unknown> | undefined {
-  const fixed = candidate.replace(/\}\s*(?=\]\s*,\s*"changes"\s*:)/, '}}');
+  // A complete final layout sometimes breaks the boundary between its
+  // summary caption and its items. Only repair that exact boundary.
+  const closed = candidate.replace(
+    /("nl"\s*:\s*\{\s*"summary"\s*:\s*\{\s*"canvas"\s*:\s*"single"\s*,\s*"caption"\s*:\s*"(?:[^"\\]|\\.)*")\s*(?:,\s*"\s*\})?(?=,\s*"items"\s*:\s*\[)/,
+    '$1}',
+  );
+  const fixed = closed === candidate ? candidate.replace(/\}\s*(?=\]\s*,\s*"changes"\s*:)/, '}}') : closed;
   if (fixed === candidate) return;
   try {
     const plan = JSON.parse(fixed);

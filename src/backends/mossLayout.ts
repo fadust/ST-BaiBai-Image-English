@@ -112,7 +112,7 @@ export function encodeLayout(input: unknown, frame?: ImageSize, priorLayouts: un
   });
 }
 
-export function layoutRules(frames: LayoutFrames, lock: Orientation | null): string {
+export function layoutRules(frames: LayoutFrames, lock: Orientation | null, appearanceTags = false): string {
   const sizes = (['portrait','landscape'] as const).filter(size => !lock || size === lock).map(size => {
     const {width:w,height:h} = frames[size];
     const y = Math.floor(h/2), x = Math.floor(w/2);
@@ -128,6 +128,9 @@ export function layoutRules(frames: LayoutFrames, lock: Orientation | null): str
     'Each item requires label, caption and bbox. Use integer [top,left,bottom,right] pixels from center, down and right positive. Stay within the stated frame with positive area. Allow intentional overlap.',
     'Check every box against its caption. For a subject on the viewer’s left, the average of coordinates 2 and 4 must be negative. On the right it must be positive. Keep objects next to the people using them. Check the vertical axis separately. Preserve exact visible conditions such as stains and damage.',
     'Set bbox_coord_space to "abs_centralized" and bbox_format to "yxyx". Optional style meta, local tags and hex palettes may refine the image.',
-    'Use tag for the visible names or a short subject reference only. Return one JSON response with images and changes. No commentary.',
+    appearanceTags
+      ? 'In tag group each visible name with its saved appearance tags as Name [tags] | Name [tags]. Use a name or role alone if no tags exist. Start every character caption with that exact name followed by a comma. Keep the full drawing instructions in nl.'
+      : 'Use tag for the visible names or a short subject reference only.',
+    'Return one JSON response with images and changes. No commentary.',
   ].join('\n');
 }

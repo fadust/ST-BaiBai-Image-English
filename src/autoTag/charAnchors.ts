@@ -8,6 +8,7 @@ import {
   type CharTagField,
 } from '@/state/charTags';
 import { getTagGenChannel } from '@/state/settings';
+import { containsTagMarkup } from '@/st/imageTagRegex';
 
 /**
  * 角色固定外貌库的「锚定」侧。
@@ -275,6 +276,48 @@ export interface PositionedCharOp {
  * @占位符会查不到条目而被整个剥掉,角色变成没有外貌。
  * 永久变化(set)才按位置门控:染发之前的图片必须用旧档案。
  */
+function positionedEntries(
+  entries: CharTagEntry[], ops: PositionedCharOp[], sourceLine: number, locked?: ReadonlySet<string>,
+) {
+  const activeOps = ops.filter(item => item.op.kind === 'new' || item.sourceLine <= sourceLine).map(item => item.op);
+  return applyCharTagOps(entries, activeOps, -1, locked);
+}
+
+// Native G25 keeps appearance metadata on the extension side. Match by name,
+// never by array order, and never copy a whole prose-only Codex note into tag.
+export function animeAppearanceTag(
+  tag: string, nl: string, entries: CharTagEntry[], ops: PositionedCharOp[], sourceLine: number,
+  locked?: ReadonlySet<string>,
+): string {
+  const key = (s: string) => s.trim().normalize('NFKC').toLowerCase();
+  const saved = positionedEntries(entries, ops, sourceLine, locked);
+  const groups = tag.split('|').map(s => s.trim()).filter(Boolean);
+  const byName = new Map(groups.map(group => [key(group.split('[')[0]), group]));
+  const result = new Map<string, string>();
+  const layout = JSON.parse(nl) as { items: {label: string; caption: string}[] };
+  for (const item of layout.items) {
+    if (item.label !== 'character') continue;
+    const caption = key(item.caption);
+    const matches = (name: string) => !!name && (caption === name || caption.startsWith(name + ',') || caption.startsWith(name + ' '));
+    const name = [...byName.keys()].filter(matches).sort((a,b) => b.length - a.length)[0];
+    const entry = saved.filter(e => matches(key(e.name)) && (!name || key(e.name).length >= name.length))
+      .sort((a,b) => b.name.length - a.name.length)[0];
+    if (entry && !containsTagMarkup(entry.name)) {
+      const proseOnly = entry.raw.trim() && entry.raw.trim() === entry.nl.trim() && !CHAR_TAG_FIELDS.some(f => entry.fields[f]?.trim());
+      const appearance = proseOnly ? '' : joinEntryTag(entry).replace(/[\r\n]+/g, ' ').trim();
+      result.set(key(entry.name), appearance && !containsTagMarkup(appearance)
+        ? entry.name + ' [' + appearance + ']' : entry.name);
+    } else {
+      if (name) result.set(name, byName.get(name)!);
+      else if (item.caption.includes(',')) {
+        const role = item.caption.split(',')[0].trim();
+        if (role) result.set(key(role), role);
+      }
+    }
+  }
+  return [...result.values()].join(' | ') || tag;
+}
+
 export function applyPositionedCharRefs(
   text: string,
   entries: CharTagEntry[],
@@ -283,8 +326,5 @@ export function applyPositionedCharRefs(
   mode: 'tag' | 'nl' = 'tag',
   locked?: ReadonlySet<string>,
 ): { text: string; unknown: string[] } {
-  const activeOps = ops
-    .filter(item => item.op.kind === 'new' || item.sourceLine <= sourceLine)
-    .map(item => item.op);
-  return applyCharRefs(text, applyCharTagOps(entries, activeOps, -1, locked), mode);
+  return applyCharRefs(text, positionedEntries(entries, ops, sourceLine, locked), mode);
 }

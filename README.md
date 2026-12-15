@@ -20,11 +20,25 @@ MOSS and MOSS Anime use [natural-language prompts](docs/MOSS-NL-TRIAL.md) by def
 
 Native mode keeps BaiBai's image positions and character updates. Each image's `nl` contains a MOSS object with `summary`, `items` and centered pixel boxes in top, left, bottom, right order. The planner receives the actual dimensions when a sampler is linked directly to a fixed empty latent, otherwise it uses the preset sizes. Check those sizes if your graph calculates its canvas elsewhere. Invalid layouts trigger the existing planner retry policy.
 
+### G26.1 for MOSS Anime
+
+G26.1 plans one visible moment per image. For shared objects it places each grip inside both relevant boxes. For body contact it establishes which surfaces meet before choosing the viewpoint. The planner returns a short `beat` and one final `nl` per image, even with **Refine new scenes** enabled.
+
+1. Choose **MOSS Anime**, **Native MOSS layout** and **Dialect defaults** in the selected ComfyUI workflow.
+2. In **Custom prompts**, save the [specification](docs/G26.1/MOSS%20Anime%20Specification.txt) under **MOSS Anime Specification** and the [scene process](docs/G26.1/MOSS%20Anime-COT.txt) under **MOSS Anime Thought Chain**. Keep both G26 headers and all twelve numbered sections. The extension pairs each step with its matching instruction and adds the current canvas limits.
+3. Generate a new scene. In **Request History**, check for `CURRENT BAIBAI IMAGE REQUEST`, the requested dimensions and a single final layout per image. The planner lists visible names in `tag`. BaiBai adds matching saved appearance tags for the workflow.
+
+Installing this version preserves your custom prompts. Save both files to opt in. Dialect defaults apply to all workflows using the same dialect defaults. A workflow with a selected prompt set uses that set instead.
+
+### Other native layouts and framing options
+
 With **Native MOSS layout** enabled, turn on **Refine new scenes** to request a compact draft, a revised composition and a complete final layout in one planner response. The planner is instructed to silently check the scene against the story before each revision. This costs extra output tokens and may take longer. In **Request History**, open the automatic planner response to compare `draft`, `revision` and `nl`. Only `nl` supplies the rendered layout. A valid final layout still works if the model skips a draft. The normal retry policy still applies to request failures or invalid final layouts. Manual scene rewrites and redraws keep their existing behavior.
+
+For group scenes, enable **Keep the full cast** under **Refine new scenes**. With G26.1 this emphasizes the essential participants and witnesses whose reactions matter in the chosen view. With the standard layout it asks the planner to show everyone present, including the player when involved, with a distinct place and action for each person. It uses the same planner request. Selecting **Focus on a gesture** turns group framing off and vice versa.
 
 The planner corrects reversed box edges and clips overlapping boxes to the canvas locally. If a box has no visible area, it tries the corresponding revision or draft box while keeping the final caption. An unusable layout still follows your retry policy. For troubleshooting, open the failed request in **Request History** to inspect the rejected response before reloading the page. This history is held in memory.
 
-For custom workflows, route a positive text input containing `%nl%` or `%prompt%` directly to the encoder. The extension substitutes the entire object once and bypasses style prefixes in a directly connected **StringConcatenate**. Put desired styles in the layout specification. Check **Request History** for the final JSON. Other custom nodes that modify text downstream can still affect it.
+For custom workflows, a single positive input using only `%nl%` or only `%prompt%` receives the complete native layout. To include character tags too, put both placeholders in one text field in the desired order, or route them through separate fields. BaiBai preserves the separator in a shared field and bypasses style prefixes in a directly connected **StringConcatenate**. Check **Request History** for the final text. Other custom nodes can still modify it downstream.
 
 Under **Backend → Workflow**, custom API workflows show the image model, up to 12 editable LoRA slots with individual strengths, sampler, scheduler, steps, and CFG. Lists come from your connected ComfyUI server. You can also enter file names directly. Changes save to the selected workflow preset.
 

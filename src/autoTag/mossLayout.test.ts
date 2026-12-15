@@ -1,3 +1,5 @@
+import { fullCastPrompt } from './fullCast';
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { autoTagProfile, buildAutoTagMessages } from './prompt';
 import { parseImagePlan, injectImageTags } from './protocol';
@@ -36,6 +38,58 @@ function plan(nl:unknown) {
   return parseImagePlan(raw,segments,1,1,layoutFrames(preset));
 }
 describe('native MOSS',()=>{
+  it('assembles the shipped G26.1 pair once with visible names and one finished layout', async () => {
+    const { comfyui, defaultBackend } = settings;
+    const { prompts } = settings.autoTag;
+    try {
+      const load = (name: string) => readFileSync(new URL('../../docs/G26.1/' + name, import.meta.url), 'utf8').trim();
+      settings.defaultBackend = 'comfyui';
+      settings.comfyui = {
+        ...comfyui, activeWorkflowId: preset.id,
+        workflows: [{ ...preset, refineNativeScenes: true, fullCastScenes: true }],
+      };
+      settings.autoTag.prompts = {
+        ...prompts,
+        mossAnimeSpec: load('MOSS Anime Specification.txt'),
+        mossAnimeThinking: load('MOSS Anime-COT.txt'),
+      };
+      const ctx = {chat:[{name:'Kai',mes:story}],name1:'Player',name2:'Kai',chatMetadata:{}} as unknown as STContext;
+      const request = await buildAutoTagMessages(ctx, 0, settings.autoTag, null, undefined, 'Jo and Kai', '', autoTagProfile());
+      const text = request.map(m => m.content).join('\n');
+      expect(text.match(/^\d+\. /gm)).toHaveLength(12);
+      expect(text).toContain('include it in both relevant boxes');
+      expect(text).toContain('CURRENT BAIBAI IMAGE REQUEST');
+      expect(text).toContain('every witness whose reaction matters');
+      const sample = JSON.parse(text.split('\n').find(line => line.startsWith('{"images":'))!).images[0];
+      expect(Object.keys(sample)).toEqual(['position','tag','size','beat','nl','negative']);
+      expect(sample.tag).toBe('Mira');
+      expect(sample.nl.summary.canvas).toBe('single');
+    } finally {
+      settings.defaultBackend = defaultBackend;
+      settings.comfyui = comfyui;
+      settings.autoTag.prompts = prompts;
+    }
+  });
+
+  it('limits G25 casting, beat and named appearance groups to the selected anime specification',async()=>{
+    const old=settings.comfyui, backend=settings.defaultBackend, prompts=settings.autoTag.prompts;
+    try {
+      settings.defaultBackend='comfyui';
+      settings.comfyui={...old,workflows:[{...preset,refineNativeScenes:true,fullCastScenes:true}],activeWorkflowId:preset.id};
+      settings.autoTag.prompts={...prompts,mossAnimeSpec:'MOSS ANIME | G25\nScene guidance',mossAnimeThinking:'Check the beat.'};
+      const ctx={chat:[{name:'Kai',mes:story}],name1:'Player',name2:'Kai',chatMetadata:{}} as unknown as STContext;
+      const request=await buildAutoTagMessages(ctx,0,settings.autoTag,null,undefined,'Jo and Kai','',autoTagProfile());
+      const text=request.map(m=>m.content).join('\n');
+      const sample=JSON.parse(text.split('\n').find(line=>line.startsWith('{"images":'))!).images[0];
+      expect(Object.keys(sample)).toEqual(['position','tag','draft','revision','beat','nl','size']);
+      expect(text).toContain('every witness whose reaction matters');
+      expect(text).toContain('Name [tags]');
+      expect(text).not.toMatch(/Include ALL physically present|Use tag for the visible names|85 to 125|flat two-tone/);
+      expect(autoTagProfile('rewrite').refineNativeScenes).toBeUndefined();
+      settings.comfyui.workflows[0].specDialect='moss';
+      expect(autoTagProfile().animeG25).toBeUndefined();
+    } finally {settings.comfyui=old;settings.defaultBackend=backend;settings.autoTag.prompts=prompts;}
+  });
   it('requests ordered visual drafts and silent review only for opted-in new native scenes',async()=>{
     const ctx={chat:[{name:'Kai',mes:story}], name1:'Player',name2:'Kai',chatMetadata:{}} as unknown as STContext;
     const old=settings.comfyui;
@@ -61,11 +115,21 @@ describe('native MOSS',()=>{
       expect(encodeLayout(image.nl,layoutFrames(preset).portrait)).toContain('Mira');
       expect(request.filter(m=>m.role==='user')).toHaveLength(1);
       expect(request.at(-1)!.content).not.toContain('tight insert shot');
+      expect(request.at(-1)!.content).not.toContain('complete ensemble');
+      settings.comfyui.workflows[0].fullCastScenes=true;
+      const cast=await messages();
+      expect(cast.filter(m=>m.role==='user')).toHaveLength(1);
+      const castText=cast.at(-1)!.content;
+      expect(castText).toContain('complete ensemble');
+      expect(castText).toContain('[-520,-416,550,-196]');
+      expect(castText).not.toContain('tight insert shot');
+      expect((await messages(autoTagProfile('rewrite'))).at(-1)!.content).not.toContain('complete ensemble');
       settings.comfyui.workflows[0].focusNativeGesture=true;
       const focused=await messages();
       expect(focused.filter(m=>m.role==='user')).toHaveLength(1);
       expect(focused.some(m=>m.content.includes("Follow the body's actual axis"))).toBe(true);
       const task=focused.at(-1)!.content;
+      expect(task).not.toContain('complete ensemble');
       expect(task).toContain('For a precise gesture, use a tight insert shot');
       expect(task).toContain('For group interactions keep all essential participants');
       expect(task).toContain('Follow explicit framing and cast requests');
@@ -94,7 +158,7 @@ describe('native MOSS',()=>{
     const [tag]=parseImageTags(saved);
     const content=parseImageTagContent(tag);
     const graph=renderWorkflowTemplate(preset.workflow,{prompt:content.tag,nl:content.nl});
-    expect(graph.join.inputs).toEqual({string_a:JSON.stringify(layout),string_b:'',delimiter:''});
+    expect(graph.join.inputs).toEqual({string_a:'Jo, Kai\n'+JSON.stringify(layout),string_b:'',delimiter:''});
   });
   it('uses the real canvas, removes previous prompt blocks and keeps the paragraph protocol',async()=>{
     const ctx={chat:[{name:'Kai',mes:'Last night.\n<bbi_image>leaked legacy prompt</bbi_image>'},{name:'Kai',mes:story}],
@@ -124,19 +188,41 @@ describe('native MOSS',()=>{
     expect(()=>parseImagePlan(response({...compact,bbox_format:'xyxy'}),segments,1,1,layoutFrames(preset))).toThrow();
     expect(()=>parseImagePlan(response({...compact,items:[]}),segments,1,1,layoutFrames(preset))).toThrow();
   });
-  it('round trips through chat, preview, editor and combined encoder with no duplicate style or names',()=>{
+  it('keeps tag and native JSON once each in preview and combined encoder, leaving NL-only inputs pure',()=>{
     const saved=injectImageTags(story,plan(layout).images);
     const content=parseImageTagContent(parseImageTags(saved)[0]);
     const values={prompt:content.tag,nl:content.nl,negative_prompt:'preserve',appearance:'extra'};
     const json=JSON.stringify(layout);
-    expect(previewComfyPrompt(preset,values).positive).toBe(json);
+    const combined=content.tag+'\n'+json;
+    expect(previewComfyPrompt(preset,values).positive).toBe(combined);
     const rendered=renderWorkflowTemplate(preset.workflow,values);
-    expect(rendered.join.inputs).toEqual({string_a:json,string_b:'',delimiter:''});
+    expect(rendered.join.inputs).toEqual({string_a:combined,string_b:'',delimiter:''});
     expect(rendered.neg.inputs).toEqual({text:'preserve'});
     const direct = {join:{class_type:'StringConcatenate',inputs:{string_a:'style',string_b:'%nl%',delimiter:','}}};
-    expect(renderWorkflowTemplate(JSON.stringify(direct),values).join.inputs).toEqual(rendered.join.inputs);
+    expect(renderWorkflowTemplate(JSON.stringify(direct),values).join.inputs).toEqual({string_a:json,string_b:'',delimiter:''});
+    expect(previewComfyPrompt({...preset,workflow:JSON.stringify(direct)},values).positive).toBe(json);
     expect(promptOnlyMessages(content,'Change shirt')[0].content).toContain('native MOSS');
     expect(parsePromptOnlyReply(JSON.stringify({...content,nl:layout}),content).nl).toBe(json);
+  });
+  it('sends the Moss 1 appearance groups and complete layout to the same encoder and text output',()=>{
+    const workflow=JSON.stringify({...graph,
+      words:{class_type:'PrimitiveStringMultiline',inputs:{value:'\n%prompt%\n\n%nl%'}},
+      save:{class_type:'SaveText',inputs:{text:['join',0]}},
+    });
+    const prompt='Jo [brown hair, green eyes] | Kai [silver hair]';
+    const nl=JSON.stringify(layout);
+    const expected=prompt+'\n\n'+nl;
+    const rendered=renderWorkflowTemplate(workflow,{prompt,nl});
+    expect(rendered.words.inputs).toEqual({value:expected});
+    expect(rendered.join.inputs).toEqual({string_a:expected,string_b:'',delimiter:''});
+    expect(rendered.clip.inputs).toEqual(rendered.save.inputs);
+    expect(previewComfyPrompt({...preset,workflow},{prompt,nl}).positive).toBe(expected);
+    expect(renderWorkflowTemplate(workflow,{prompt:'',nl}).words.inputs).toEqual({value:nl});
+  });
+  it('keeps separate native slots separate',()=>{
+    const workflow=JSON.stringify({join:{class_type:'StringConcatenate',inputs:{string_a:'%prompt%',string_b:'%nl%',delimiter:'\n\n'}}});
+    const prompt='Jo [brown hair] | Kai [grey eyes]',nl=JSON.stringify(layout);
+    expect(renderWorkflowTemplate(workflow,{prompt,nl}).join.inputs).toEqual({string_a:prompt,string_b:nl,delimiter:'\n\n'});
   });
   it('repairs overlapping overflow and reversed endpoints at indices 0, 1 and 3 before ComfyUI',()=>{
     const nl={...layout,items:[
@@ -149,7 +235,7 @@ describe('native MOSS',()=>{
     const saved=injectImageTags(story,result.images);
     const content=parseImageTagContent(parseImageTags(saved)[0]);
     const rendered=renderWorkflowTemplate(preset.workflow,{prompt:content.tag,nl:content.nl});
-    const fixed=JSON.parse((rendered.join.inputs as {string_a:string}).string_a);
+    const fixed=JSON.parse((rendered.join.inputs as {string_a:string}).string_a.split('\n').at(-1)!);
     expect(fixed.items).toEqual([
       {...layout.items[0],bbox:[-608,-416,502,-18]}, layout.items[1], layout.items[2],
       {...nl.items[3],bbox:[490,-125,608,40]},
@@ -170,6 +256,30 @@ describe('native MOSS',()=>{
     const other={...entry,draft:revision,nl:{...nl,items:[nl.items[1]]}};
     expect(()=>parseImagePlan(JSON.stringify({images:[other]}),segments,1,1,layoutFrames(preset)))
       .toThrow(/index 0 on 832 × 1216 .*0,190,0/);
+  });
+  it('scales four-person box examples with the frame and respects the general MOSS style',()=>{
+    const smaller=fullCastPrompt({width:416,height:608},'moss');
+    expect(smaller).toContain('[-260,-208,275,-98]');
+    expect(smaller).not.toContain('cel-shaded');
+    expect(fullCastPrompt({width:832,height:1216},'moss-anime')).toContain('cel-shaded');
+    expect(fullCastPrompt({width:1216,height:832},'moss-anime')).not.toContain('[-520,-416');
+  });
+  it('closes a missing final summary brace only when the full native plan still validates',()=>{
+    const read=(raw:string)=>parseImagePlan(raw,segments,1,1,layoutFrames(preset));
+    const broken=(items:unknown[])=>{
+      const nl={...layout,summary:{canvas:'single',caption:'They say "wait".'},items};
+      const entry={position:'P1',tag:'Jo, Kai',draft:layout,revision:layout,nl,size:'portrait'};
+      return JSON.stringify({images:[entry],changes:[]}).replace(/("nl":.*?)(}),"items":/, '$1,"items":');
+    };
+    const raw=broken(layout.items);
+    expect(()=>JSON.parse(raw)).toThrow();
+    const result=JSON.parse(read(raw).images[0].nl);
+    expect(result.summary.caption).toBe('They say "wait".');
+    expect(result.items).toEqual(layout.items);
+    const stray = raw.replace(/("nl":.*?),"items":/, '$1,"},"items":');
+    expect(read(stray)).toEqual(read(raw));
+    expect(()=>read(broken([]))).toThrow();
+    expect(()=>read(raw.slice(0,-2))).toThrow();
   });
   it('accepts a complete unwrapped native image or a plan after a draft, never a bare layout',()=>{
     const entry={position:'P1',tag:'Jo, Kai',size:'portrait',nl:layout};

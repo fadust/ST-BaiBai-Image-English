@@ -156,33 +156,54 @@ export function renderWorkflowTemplate(template: string, values: ComfyTemplateVa
     prompt: values.prompt,
     negative_prompt: values.negative_prompt ?? '',
     // Semantic-only workflows (%nl% without %prompt%): fall back to the prompt value for nl.
-    nl: values.nl?.trim() || (!found.has('prompt') ? values.prompt : values.nl ?? ''),
+    nl: layout ?? (values.nl?.trim() || (!found.has('prompt') ? values.prompt : values.nl ?? '')),
     width: values.width ?? 0,
     height: values.height ?? 0,
     seed,
   }) as ComfyWorkflow;
-  if (layout) applyNativePositive(workflow, rendered, layout);
+  if (layout) {
+    const positive = nativePositive(workflow, found, values.prompt, layout);
+    // Independent tag and layout nodes already received their own values.
+    if (!positive.separate) applyNativePositive(workflow, rendered, positive.text, positive.combined);
+  }
   return rendered;
+}
+
+// A single native slot takes the layout. With both macros present the author
+// explicitly requested the character tags too. Preserve the shared field's
+// order and separator, including the blank line in Moss 1.
+function nativePositive(template: ComfyWorkflow, found: Set<string>, prompt: string, layout: string) {
+  if (!found.has('prompt') || !found.has('nl')) return { text: layout, combined: false, separate: false };
+  for (const node of Object.values(template)) {
+    if (!isObject(node.inputs)) continue;
+    for (const value of Object.values(node.inputs)) {
+      if (typeof value !== 'string' || !value.includes('%prompt%') || !value.includes('%nl%')) continue;
+      const text = value.replace(/%(prompt|nl)%/g, token => token === '%prompt%' ? prompt.trim() : layout).trim();
+      return { text, combined: true, separate: false };
+    }
+  }
+  return { text: [prompt.trim(), layout].filter(Boolean).join('\n\n'), combined: false, separate: true };
 }
 
 // Resolve positive string slots on the rendered copy only. A common MOSS graph
 // joins a fixed style string to a PrimitiveStringMultiline before encoding.
 // Replace that join's output for this request, including any SaveText consumer.
-function applyNativePositive(template: ComfyWorkflow, rendered: ComfyWorkflow, layout: string) {
+function applyNativePositive(template: ComfyWorkflow, rendered: ComfyWorkflow, positive: string, combined: boolean) {
   const nativeStrings = new Set<string>();
   for (const [id, node] of Object.entries(template)) {
     if (!isObject(node.inputs)) continue;
     const inputs = rendered[id].inputs as JsonObject;
     for (const [key, value] of Object.entries(node.inputs)) {
       if (typeof value !== 'string' || !/%(?:prompt|nl)%/.test(value)) continue;
-      inputs[key] = layout;
+      if (combined && !(value.includes('%prompt%') && value.includes('%nl%'))) continue;
+      inputs[key] = positive;
       if (/^(PrimitiveString(Multiline)?|StringConcatenate)$/.test(String(node.class_type))) nativeStrings.add(id);
     }
   }
   for (const node of Object.values(rendered)) {
     if (node.class_type !== 'StringConcatenate' || !isObject(node.inputs)) continue;
-    if (!Object.values(node.inputs).some(v => v === layout || (Array.isArray(v) && nativeStrings.has(v[0])))) continue;
-    Object.assign(node.inputs, { string_a: layout, string_b: '', delimiter: '' });
+    if (!Object.values(node.inputs).some(v => v === positive || (Array.isArray(v) && nativeStrings.has(v[0])))) continue;
+    Object.assign(node.inputs, { string_a: positive, string_b: '', delimiter: '' });
   }
 }
 
@@ -598,6 +619,7 @@ async function recoverServerResult(
  * 两处各写一遍同样的 join 迟早会漂,而历史里记错的值比没有更坏。
  */
 function previewTemplateValues(values: ComfyTemplateValues): { prompt: string } {
+  if (isLayoutText(values.nl)) return { prompt: values.prompt };
   const appearance = (values.appearance ?? '').trim();
   return {
     prompt: appearance ? [values.prompt.trim(), appearance].filter(Boolean).join(', ') : values.prompt,
@@ -637,7 +659,13 @@ export function previewComfyPrompt(conn: ComfyRunConn, values: ComfyTemplateValu
         negative: composeNegative(conn.simple, simpleValues),
       };
     }
-    if (isLayoutText(values.nl)) return { positive: encodeLayout(values.nl), negative: (values.negative_prompt ?? '').trim() };
+    if (isLayoutText(values.nl)) {
+      const template = parseWorkflowTemplate(conn.workflow);
+      const found = new Set<string>();
+      collectPlaceholders(template, found);
+      const positive = nativePositive(template, found, values.prompt, encodeLayout(values.nl)).text;
+      return { positive, negative: (values.negative_prompt ?? '').trim() };
+    }
     const { prompt } = previewTemplateValues(values);
     // 工作流用到了 %nl% 才拼进去 —— 与 renderWorkflowTemplate 的实际替换口径一致
     const nl = (values.nl ?? '').trim();

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   applyCharRefs,
+  animeAppearanceTag,
   applyPositionedCharRefs,
   buildLibraryText,
   formatEntryForPrompt,
@@ -27,6 +28,21 @@ function entry(name: string, fields: Partial<Record<string, string>>, source: Ch
     history: [],
   };
 }
+
+describe('G25 appearance tags', () => {
+  it('uses cast names, locked profiles and the correct paragraph instead of tag order', () => {
+    const sheets = [entry('Mara Venn', {hair:'black hair'}), entry('Lee', {eyes:'green eyes'}), entry('Ash', {skin:'tan'})];
+    const ops = sheets.map(e => ({op:createCharTagSetOp(e.name,'hair','silver hair')!,sourceLine:2}));
+    const nl = JSON.stringify({items:[
+      {label:'object',caption:'Table'},
+      {label:'character',caption:'Lee, foreground.'},
+      {label:'character',caption:'Mara Venn, right.'},
+    ]});
+    const tag = (line:number) => animeAppearanceTag('Ash | Mara Venn [incorrect] | Lee',nl,sheets,ops,line,new Set(['Lee']));
+    expect(tag(1)).toBe('Lee [green eyes] | Mara Venn [black hair]');
+    expect(tag(2)).toBe('Lee [green eyes] | Mara Venn [silver hair]');
+  });
+});
 
 describe('formatEntryForPrompt / buildLibraryText', () => {
   it('provides full saved sheet descriptions to MOSS prose planning without the injection marker', () => {

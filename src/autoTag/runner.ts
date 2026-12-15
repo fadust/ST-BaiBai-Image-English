@@ -3,6 +3,7 @@ import { readBookMemory } from '@/autoTag/bookMemory';
 import { codexAppearance } from '@/autoTag/codexAppearance';
 import {
   applyPositionedCharRefs,
+  animeAppearanceTag,
   resolveCharAnchors,
   type PositionedCharOp,
 } from '@/autoTag/charAnchors';
@@ -473,6 +474,9 @@ async function runForFloor(floor: number, opts: RunOptions = {}): Promise<boolea
         lockedNames,
       );
       if (tagRes.text) image.tag = tagRes.text;
+      if (profile.animeG25 && profile.layout) {
+        image.tag = animeAppearanceTag(image.tag, image.nl, anchors.entries, effectiveOps, image.sourceLine, lockedNames);
+      }
       if (image.nl && !profile.layout) {
         const nlRes = applyPositionedCharRefs(
           image.nl,

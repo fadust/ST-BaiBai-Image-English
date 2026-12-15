@@ -1,6 +1,6 @@
 export const MOSS_DRAFT_FORMAT = `Within each image write draft, revision, then nl in that order. These are three versions of ONE picture at ONE position. Keep them side by side in the same image entry.
 Use the same native layout schema and centered pixel coordinates for all three versions. Keep draft and revision compact with short visible descriptions in summary.caption and each item caption. End every layout with bbox_coord_space and bbox_format as shown. Keep critiques and reasoning private.
-Only nl is rendered. Write the entire final native layout there, including all visible character traits, required items, bbox_coord_space and bbox_format. Never refer back to a draft. Return changes once for the whole scene plan.`;
+Keep the subject references in tag. Write the entire final native layout in nl, including all visible character traits, required items, bbox_coord_space and bbox_format. Never refer back to a draft. Return changes once for the whole scene plan.`;
 
 export const MOSS_SCENE_REVIEW = `Silent scene review for new illustrations
 Choose the instant that makes the scene intelligible without dialogue. Fix its paragraph, main subject, cast and action. In draft, stage the actual picture with a viewpoint, focal gesture, spatial arrangement and light.
