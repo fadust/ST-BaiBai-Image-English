@@ -349,7 +349,7 @@ export async function buildAutoTagMessages(
         ...(sizeFirst ? {size:profile.lockedSize ?? 'landscape'} : {}),
         beat: 'The short-haired violinist turns one tuning peg while listening to the string.',
         nl: {
-          summary: {canvas:'single', caption:'Modern digital cel-shaded anime illustration with grounded anatomical proportions and clean, refined linework. In a practice room lit by a window on the left, an eye-level front view shows the short-haired violinist listening as she turns a tuning peg.'},
+          summary: {canvas:'single', caption:(spec.includes('G26.2 | Physical scene only') ? '' : 'Modern digital cel-shaded anime illustration with grounded anatomical proportions and clean, refined linework. ') + 'In a practice room lit by a window on the left, an eye-level front view shows the short-haired violinist listening as she turns a tuning peg.'},
           items: [{label:'character', bbox:[-halfSpan,-halfWidth,halfSpan,halfWidth], caption:'Mira, the short-haired violinist, short black hair and grey eyes, seated at center facing forward. She looks down intently as her right hand steadies the violin neck and her left fingers turn one peg.'}],
           bbox_coord_space:'abs_centralized', bbox_format:'yxyx',
         },

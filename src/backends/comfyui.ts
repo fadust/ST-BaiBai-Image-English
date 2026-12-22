@@ -153,7 +153,7 @@ export function renderWorkflowTemplate(template: string, values: ComfyTemplateVa
   const seed = values.seed ?? randomSeed();
   const layout = isLayoutText(values.nl) ? encodeLayout(values.nl) : undefined;
   const rendered = replacePlaceholders(workflow, {
-    prompt: values.prompt,
+    prompt: layout ? (found.has('nl') ? values.prompt.trim() : layout) : values.prompt,
     negative_prompt: values.negative_prompt ?? '',
     // Semantic-only workflows (%nl% without %prompt%): fall back to the prompt value for nl.
     nl: layout ?? (values.nl?.trim() || (!found.has('prompt') ? values.prompt : values.nl ?? '')),
@@ -161,10 +161,18 @@ export function renderWorkflowTemplate(template: string, values: ComfyTemplateVa
     height: values.height ?? 0,
     seed,
   }) as ComfyWorkflow;
+  // Normalize shared native slots locally. All workflow links, style inputs
+  // and delimiters belong to the workflow, even when they feed SaveText too.
   if (layout) {
-    const positive = nativePositive(workflow, found, values.prompt, layout);
-    // Independent tag and layout nodes already received their own values.
-    if (!positive.separate) applyNativePositive(workflow, rendered, positive.text, positive.combined);
+    for (const [id, node] of Object.entries(workflow)) {
+      if (!isObject(node.inputs)) continue;
+      const inputs = rendered[id].inputs as JsonObject;
+      for (const [key, value] of Object.entries(node.inputs)) {
+        if (typeof value === 'string' && value.includes('%prompt%') && value.includes('%nl%')) {
+          inputs[key] = String(inputs[key]).trim();
+        }
+      }
+    }
   }
   return rendered;
 }
@@ -172,39 +180,17 @@ export function renderWorkflowTemplate(template: string, values: ComfyTemplateVa
 // A single native slot takes the layout. With both macros present the author
 // explicitly requested the character tags too. Preserve the shared field's
 // order and separator, including the blank line in Moss 1.
-function nativePositive(template: ComfyWorkflow, found: Set<string>, prompt: string, layout: string) {
-  if (!found.has('prompt') || !found.has('nl')) return { text: layout, combined: false, separate: false };
+function nativePositivePreview(template: ComfyWorkflow, found: Set<string>, prompt: string, layout: string) {
+  if (!found.has('prompt') || !found.has('nl')) return layout;
   for (const node of Object.values(template)) {
     if (!isObject(node.inputs)) continue;
     for (const value of Object.values(node.inputs)) {
       if (typeof value !== 'string' || !value.includes('%prompt%') || !value.includes('%nl%')) continue;
       const text = value.replace(/%(prompt|nl)%/g, token => token === '%prompt%' ? prompt.trim() : layout).trim();
-      return { text, combined: true, separate: false };
+      return text;
     }
   }
-  return { text: [prompt.trim(), layout].filter(Boolean).join('\n\n'), combined: false, separate: true };
-}
-
-// Resolve positive string slots on the rendered copy only. A common MOSS graph
-// joins a fixed style string to a PrimitiveStringMultiline before encoding.
-// Replace that join's output for this request, including any SaveText consumer.
-function applyNativePositive(template: ComfyWorkflow, rendered: ComfyWorkflow, positive: string, combined: boolean) {
-  const nativeStrings = new Set<string>();
-  for (const [id, node] of Object.entries(template)) {
-    if (!isObject(node.inputs)) continue;
-    const inputs = rendered[id].inputs as JsonObject;
-    for (const [key, value] of Object.entries(node.inputs)) {
-      if (typeof value !== 'string' || !/%(?:prompt|nl)%/.test(value)) continue;
-      if (combined && !(value.includes('%prompt%') && value.includes('%nl%'))) continue;
-      inputs[key] = positive;
-      if (/^(PrimitiveString(Multiline)?|StringConcatenate)$/.test(String(node.class_type))) nativeStrings.add(id);
-    }
-  }
-  for (const node of Object.values(rendered)) {
-    if (node.class_type !== 'StringConcatenate' || !isObject(node.inputs)) continue;
-    if (!Object.values(node.inputs).some(v => v === positive || (Array.isArray(v) && nativeStrings.has(v[0])))) continue;
-    Object.assign(node.inputs, { string_a: positive, string_b: '', delimiter: '' });
-  }
+  return [prompt.trim(), layout].filter(Boolean).join('\n\n');
 }
 
 function endpoint(base: string, path: string): string {
@@ -663,7 +649,7 @@ export function previewComfyPrompt(conn: ComfyRunConn, values: ComfyTemplateValu
       const template = parseWorkflowTemplate(conn.workflow);
       const found = new Set<string>();
       collectPlaceholders(template, found);
-      const positive = nativePositive(template, found, values.prompt, encodeLayout(values.nl)).text;
+      const positive = nativePositivePreview(template, found, values.prompt, encodeLayout(values.nl));
       return { positive, negative: (values.negative_prompt ?? '').trim() };
     }
     const { prompt } = previewTemplateValues(values);

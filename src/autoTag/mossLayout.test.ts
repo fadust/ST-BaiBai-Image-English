@@ -38,11 +38,11 @@ function plan(nl:unknown) {
   return parseImagePlan(raw,segments,1,1,layoutFrames(preset));
 }
 describe('native MOSS',()=>{
-  it('assembles the shipped G26.1 pair once with visible names and one finished layout', async () => {
+  it.each(['G26.1','G26.2'])('assembles the shipped %s pair once with visible names and one finished layout', async version => {
     const { comfyui, defaultBackend } = settings;
     const { prompts } = settings.autoTag;
     try {
-      const load = (name: string) => readFileSync(new URL('../../docs/G26.1/' + name, import.meta.url), 'utf8').trim();
+      const load = (name: string) => readFileSync(new URL('../../docs/' + version + '/' + name, import.meta.url), 'utf8').trim();
       settings.defaultBackend = 'comfyui';
       settings.comfyui = {
         ...comfyui, activeWorkflowId: preset.id,
@@ -64,6 +64,7 @@ describe('native MOSS',()=>{
       expect(Object.keys(sample)).toEqual(['position','tag','size','beat','nl','negative']);
       expect(sample.tag).toBe('Mira');
       expect(sample.nl.summary.canvas).toBe('single');
+      expect(sample.nl.summary.caption.includes('cel-shaded')).toBe(version === 'G26.1');
     } finally {
       settings.defaultBackend = defaultBackend;
       settings.comfyui = comfyui;
@@ -158,7 +159,7 @@ describe('native MOSS',()=>{
     const [tag]=parseImageTags(saved);
     const content=parseImageTagContent(tag);
     const graph=renderWorkflowTemplate(preset.workflow,{prompt:content.tag,nl:content.nl});
-    expect(graph.join.inputs).toEqual({string_a:'Jo, Kai\n'+JSON.stringify(layout),string_b:'',delimiter:''});
+    expect(graph.words.inputs).toEqual({value:'Jo, Kai\n'+JSON.stringify(layout)});
   });
   it('uses the real canvas, removes previous prompt blocks and keeps the paragraph protocol',async()=>{
     const ctx={chat:[{name:'Kai',mes:'Last night.\n<bbi_image>leaked legacy prompt</bbi_image>'},{name:'Kai',mes:story}],
@@ -196,16 +197,19 @@ describe('native MOSS',()=>{
     const combined=content.tag+'\n'+json;
     expect(previewComfyPrompt(preset,values).positive).toBe(combined);
     const rendered=renderWorkflowTemplate(preset.workflow,values);
-    expect(rendered.join.inputs).toEqual({string_a:combined,string_b:'',delimiter:''});
+    expect(rendered.words.inputs).toEqual({value:combined});
+    expect(rendered.join.inputs).toEqual(graph.join.inputs);
     expect(rendered.neg.inputs).toEqual({text:'preserve'});
     const direct = {join:{class_type:'StringConcatenate',inputs:{string_a:'style',string_b:'%nl%',delimiter:','}}};
-    expect(renderWorkflowTemplate(JSON.stringify(direct),values).join.inputs).toEqual({string_a:json,string_b:'',delimiter:''});
+    expect(renderWorkflowTemplate(JSON.stringify(direct),values).join.inputs).toEqual({string_a:'style',string_b:json,delimiter:','});
     expect(previewComfyPrompt({...preset,workflow:JSON.stringify(direct)},values).positive).toBe(json);
     expect(promptOnlyMessages(content,'Change shirt')[0].content).toContain('native MOSS');
     expect(parsePromptOnlyReply(JSON.stringify({...content,nl:layout}),content).nl).toBe(json);
   });
   it('sends the Moss 1 appearance groups and complete layout to the same encoder and text output',()=>{
     const workflow=JSON.stringify({...graph,
+      style:{class_type:'PrimitiveStringMultiline',inputs:{value:'ink drawing'}},
+      join:{class_type:'StringConcatenate',inputs:{string_a:['style',0],string_b:['words',0],delimiter:','}},
       words:{class_type:'PrimitiveStringMultiline',inputs:{value:'\n%prompt%\n\n%nl%'}},
       save:{class_type:'SaveText',inputs:{text:['join',0]}},
     });
@@ -214,7 +218,9 @@ describe('native MOSS',()=>{
     const expected=prompt+'\n\n'+nl;
     const rendered=renderWorkflowTemplate(workflow,{prompt,nl});
     expect(rendered.words.inputs).toEqual({value:expected});
-    expect(rendered.join.inputs).toEqual({string_a:expected,string_b:'',delimiter:''});
+    expect(rendered.join.inputs).toEqual(JSON.parse(workflow).join.inputs);
+    expect(rendered.style.inputs).toEqual({value:'ink drawing'});
+    expect(rendered.clip.inputs).toEqual({text:['join',0]});
     expect(rendered.clip.inputs).toEqual(rendered.save.inputs);
     expect(previewComfyPrompt({...preset,workflow},{prompt,nl}).positive).toBe(expected);
     expect(renderWorkflowTemplate(workflow,{prompt:'',nl}).words.inputs).toEqual({value:nl});
@@ -235,7 +241,7 @@ describe('native MOSS',()=>{
     const saved=injectImageTags(story,result.images);
     const content=parseImageTagContent(parseImageTags(saved)[0]);
     const rendered=renderWorkflowTemplate(preset.workflow,{prompt:content.tag,nl:content.nl});
-    const fixed=JSON.parse((rendered.join.inputs as {string_a:string}).string_a.split('\n').at(-1)!);
+    const fixed=JSON.parse((rendered.words.inputs as {value:string}).value.split('\n').at(-1)!);
     expect(fixed.items).toEqual([
       {...layout.items[0],bbox:[-608,-416,502,-18]}, layout.items[1], layout.items[2],
       {...nl.items[3],bbox:[490,-125,608,40]},
