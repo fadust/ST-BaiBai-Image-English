@@ -38,7 +38,7 @@ function plan(nl:unknown) {
   return parseImagePlan(raw,segments,1,1,layoutFrames(preset));
 }
 describe('native MOSS',()=>{
-  it.each(['G26.1','G26.2'])('assembles the shipped %s pair once with visible names and one finished layout', async version => {
+  it.each(['G26.1','G26.2','G26.3','G26.4'])('assembles the shipped %s pair once with visible names and one finished layout', async version => {
     const { comfyui, defaultBackend } = settings;
     const { prompts } = settings.autoTag;
     try {
@@ -58,6 +58,11 @@ describe('native MOSS',()=>{
       const text = request.map(m => m.content).join('\n');
       expect(text.match(/^\d+\. /gm)).toHaveLength(12);
       expect(text).toContain('include it in both relevant boxes');
+      if (version === 'G26.4') {
+        for (const cue of ['trace both forearms', 'same intersection in both boxes', 'fit the bent pose', 'Keep a two-handed grip']) {
+          expect(text.split(cue)).toHaveLength(2);
+        }
+      }
       expect(text).toContain('CURRENT BAIBAI IMAGE REQUEST');
       expect(text).toContain('every witness whose reaction matters');
       const sample = JSON.parse(text.split('\n').find(line => line.startsWith('{"images":'))!).images[0];

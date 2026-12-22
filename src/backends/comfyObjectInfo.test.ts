@@ -14,6 +14,7 @@ vi.mock('@/st/context', () => ({
 
 afterEach(() => {
   clearComfyModelListsCache();
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
 
@@ -76,9 +77,24 @@ describe('fetchComfyModelLists', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
-  it('network-level failure falls back to ST forwarding; loras/clips empty, models classified by UNet:/GGUF: prefix', async () => {
+  it('recovers the local LoRA and CLIP lists through the ST proxy when CORS blocks ComfyUI', async () => {
+    vi.stubGlobal('location', { hostname: 'localhost' });
+    const fetchMock = vi.fn()
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      .mockResolvedValueOnce(jsonResponse(OBJECT_INFO));
+    vi.stubGlobal('fetch', fetchMock);
+    const lists = await fetchComfyModelLists('http://127.0.0.1:8188/');
+    expect(fetchMock.mock.calls[1][0]).toBe('/proxy/' + encodeURIComponent('http://127.0.0.1:8188/object_info'));
+    expect(lists.mode).toBe('proxy');
+    expect(lists.loras).toEqual(['style.safetensors']);
+    expect(lists.clips).toContain('clip_l.safetensors');
+  });
+
+  it('keeps the SD forwarding fallback when the local proxy is disabled', async () => {
+    vi.stubGlobal('location', { hostname: '127.0.0.1' });
     const fetchMock = vi.fn(async (input: unknown) => {
       const url = String(input);
+      if (url.startsWith('/proxy/')) return jsonResponse({}, false, 404);
       if (url.endsWith('/object_info')) throw new TypeError('Failed to fetch');
       if (url.endsWith('/api/sd/comfy/models')) {
         return jsonResponse([
@@ -93,7 +109,7 @@ describe('fetchComfyModelLists', () => {
       throw new Error(`unexpected ${url}`);
     });
     vi.stubGlobal('fetch', fetchMock);
-    const lists = await fetchComfyModelLists('http://b:8188');
+    const lists = await fetchComfyModelLists('http://127.0.0.1:8188');
     expect(lists.mode).toBe('server');
     expect(lists.checkpoints).toEqual(['illu.safetensors']);
     expect(lists.unets).toEqual(['flux1-dev.safetensors']);

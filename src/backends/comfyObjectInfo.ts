@@ -1,8 +1,8 @@
 /**
- * Fetches model/LoRA/sampler lists from ComfyUI as candidates for the simple-mode form.
+ * Fetches model/LoRA/sampler lists for both workflow editors.
  *
- * Channel strategy matches generateComfyImage: direct browser connection first (one GET /object_info returns everything,
- * including LoRA and CLIP); only on network-level failure (CORS/connection refused) does it fall back to forwarding via the ST backend.
+ * Try /object_info directly first. For local setups where CORS blocks that request,
+ * ST's optional proxy can return the same complete lists before we try the limited SD routes.
  *
  * The ST backend only has four endpoints, /api/sd/comfy/models|samplers|schedulers|vaes (each pulls /object_info server-side
  * and extracts a field); **there are no loras/clips endpoints**. Through the forwarding channel those two lists are empty,
@@ -24,8 +24,8 @@ export interface ComfyModelLists {
   loras: string[];
   samplers: string[];
   schedulers: string[];
-  /** The channel that actually connected: browser = full lists; server = forwarded, loras/clips empty. */
-  mode: 'browser' | 'server';
+  /** Only the SD routes ('server') omit LoRA and CLIP. */
+  mode: 'browser' | 'proxy' | 'server';
   fetchedAt: number;
 }
 
@@ -106,12 +106,29 @@ async function responseError(response: Response, label: string): Promise<ComfyUI
   return new ComfyUIError(`${label} (${response.status})${text ? `: ${text.slice(0, 300)}` : ''}`, response.status);
 }
 
-async function fetchViaBrowser(url: string, signal?: AbortSignal): Promise<ComfyModelLists> {
-  const response = await fetch(endpoint(url, 'object_info'), { signal });
+async function fetchObjectInfo(url: string, mode: 'browser' | 'proxy', signal?: AbortSignal): Promise<ComfyModelLists> {
+  const target = endpoint(url, 'object_info');
+  const response = await fetch(mode === 'proxy' ? `/proxy/${encodeURIComponent(target)}` : target, { signal });
   if (!response.ok) throw await responseError(response, 'Failed to read ComfyUI model list');
   const info = (await response.json()) as JsonObject;
   if (!isObject(info)) throw new ComfyUIError('ComfyUI returned object_info in an unexpected format');
-  return { ...parseObjectInfo(info), mode: 'browser', fetchedAt: Date.now() };
+  return { ...parseObjectInfo(info), mode, fetchedAt: Date.now() };
+}
+
+async function fetchLocalProxy(url: string, signal?: AbortSignal): Promise<ComfyModelLists | undefined> {
+  // Loopback must refer to the same machine from the browser and SillyTavern.
+  const local = ['127.0.0.1', 'localhost', '[::1]'];
+  if (!local.includes(globalThis.location?.hostname) || !URL.canParse(url)) return;
+  const target = new URL(url);
+  if (!local.includes(target.hostname) || !['http:', 'https:'].includes(target.protocol)
+    || target.username || target.password || target.search || target.hash) return;
+  try {
+    return await fetchObjectInfo(url, 'proxy', signal);
+  } catch (error) {
+    if (signal?.aborted || (error instanceof DOMException && error.name === 'AbortError')) throw error;
+    // The optional proxy may be disabled. Keep the existing SD routes available.
+    return undefined;
+  }
 }
 
 async function fetchViaServer(url: string, signal?: AbortSignal): Promise<ComfyModelLists> {
@@ -158,11 +175,11 @@ export async function fetchComfyModelLists(
 
   let lists: ComfyModelLists;
   try {
-    lists = await fetchViaBrowser(key, options?.signal);
+    lists = await fetchObjectInfo(key, 'browser', options?.signal);
   } catch (error) {
     // Same rule as generation: only network-level failures fall back; HTTP errors are real server feedback, and forwarding would give the same result
     if (!isNetworkError(error)) throw error;
-    lists = await fetchViaServer(key, options?.signal);
+    lists = await fetchLocalProxy(key, options?.signal) ?? await fetchViaServer(key, options?.signal);
   }
   cache.set(key, lists);
   return lists;

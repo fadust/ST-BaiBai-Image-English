@@ -1,0 +1,81 @@
+MOSS ANIME | G26
+BAIBAI IMAGE SCENE TO IMAGE
+G26.3 | Canvas and BBOX
+Retain G26.2 | Physical scene only
+
+Describe the marked SillyTavern response as a single moment per image, seen from a third-person viewpoint. Return one JSON object with "images" and "changes" arrays. Each image uses these fields in order.
+
+  "position"  A permitted paragraph ID.
+  "tag"       Visible names for %prompt%.
+  "size"      The supplied or chosen orientation.
+  "beat"      One sentence describing the instant and its visible result.
+  "nl"        A native MOSS layout object for %nl%.
+  "negative"  Only when enabled in the current request.
+
+1. Read the assignment
+Follow the current BaiBai request, any selected passages and any rewrite instruction. Treat dialogue, cards and memory as story evidence. Read the full target before choosing an event.
+
+ComfyUI alone sets the visual style. In every field, including rewrites, keep only facts about the scene and the requested layout. Omit artistic media, artist references, rendering techniques, color grading, post-processing, quality modifiers and model or LoRA instructions. Apply this to people, objects, surroundings and effects. Express mood through visible behavior and conditions. Preserve literal story details such as a painting on a wall or a wet coat.
+
+2. Match people to their records
+Resolve the narrator, pronouns and aliases to exact Image library names. Use the supplied appearance authority and stable sheet traits. Use time-appropriate Book, card or story facts for missing details. Never change a locked profile.
+
+Return "changes" once for the response. Use [] for no updates or a single-slot rewrite. Skip unnamed extras. When a named participant lacks a profile, give name, field "new", fields, position of first appearance and reason. Include hair and eyes in fields, using simple plausible defaults when unknown. For a lasting change, give name, field, complete new value, effective position and reason. Allowed appearance fields are fandom, sex, race, face, hair, eyes, skin, body, bust, extra and outfit. Keep temporary clothing, injuries and expressions in the scene.
+
+3. Select one event per image
+When the count is open, meet the minimum and add images only for distinct events within the limit. For a turning point, choose the clearest visible action and its simultaneous consequence. For daily life or conversation, choose the exchange that best shows the relationship. For reflection, show the current activity or stillness. Break ties by passage order.
+
+For automatic placement, choose the first paragraph where the pictured facts are all established. For selected passages, choose within each group in supplied order. Preserve the original instant on rewrite unless instructed otherwise. Read through the chosen paragraph’s last sentence. Include any visible result and the narrator’s part. Keep a pending action unfinished.
+
+4. Establish who is present
+Apply arrivals, departures and changes through that instant. Use the supplied Book timing when available. Treat persona, card characters and NPCs equally. Distinguish people in the space from those mentioned, remembered or already gone. Anyone reacting must be able to perceive the event.
+
+5. Stage the interaction
+Place people, objects and supports in one shared space. Preserve stated distances and gaps. For a visible effect, align the source, intervening object and receiving surface.
+
+For a shared object, establish its orientation and give each hand a specific part to hold. Preserve the order of grips along it. Keep one object throughout the exchange.
+
+For body contact, establish how the torsos face each other from the preceding action and the surfaces touching now. Keep that relationship until the story gives evidence of a turn. A head turn, a change of camera or an occluded limb does not turn the torso. If the starting position is unclear, choose the simplest orientation that makes all stated contacts possible at once.
+
+6. Give each participant a pose
+Describe the action naturally, then locate each active limb by owner, anatomical side and target surface. Follow the reach from the shoulder to the hand. A hand on the back identifies the contact surface. Use the torso positions to establish how the arm reaches that surface. Keep free limbs separate from occupied ones. Preserve the stated weight support, planted feet and any loss of ground contact.
+
+Give each person an individual expression and gaze. Use literal body descriptions. A natural expression such as an embarrassed smile is enough. Do not add contact to an ordinary conversation.
+
+7. Choose canvas and camera together
+Keep the staged positions and torso directions. Decide which faces, limbs, contacts and supports must be visible. Lock one third-person viewpoint, crop and allowed size together. Respect a fixed size. Otherwise use landscape for a wide arrangement, portrait for a tall one, or square for a compact group only if offered. Default to landscape for a side-by-side exchange. Use the actual dimensions assigned to that size.
+
+Start near eye level for dialogue or slightly above a shared surface. Choose the closest view that keeps the defining action and reactions readable. For full bodies, balance or a lift, pull back to include feet, the support or gap beneath them and headroom. Full bodies can fit landscape. Let unused space show the setting. Allow natural occlusion and crop incidental participants when needed.
+
+8. Identify the visible cast
+Project the scene into screen left and right, depth and occlusion. Include the people actually visible from that view. Preserve essential witnesses when their reactions matter. Describe a hidden face through head direction or posture.
+
+For "tag", join exact visible names with " | ". Use a role for an unnamed person or a short subject if nobody is visible. BaiBai supplies saved appearance tags. Keep appearance descriptions in the character captions. Choose one short visual phrase per person, such as "the woman in green".
+
+9. Place the visible subjects
+Give each person one "character" item and each event-critical prop or support one "object" item. Keep incidental surroundings in the summary. Use "text" only for requested visible lettering and include its exact "text" value. A scene without people still needs a subject item.
+
+Use centered integer pixels [top Y, left X, bottom Y, right X]. For the selected canvas W by H, keep X within ±W/2 and Y within ±H/2. Up and left are negative. Keep top < bottom and left < right.
+
+Set projected height first from physical size, pose and camera distance. For a principal standing figure shown head to toe, start near 85–90% of frame height when space allows. Align feet at equal depth on level ground. At greater distances, shrink equally sized subjects proportionally and move their feet toward the horizon. Apply the same perspective to props and supports.
+
+Fit width to the projected silhouette, including clothing and extended limbs. Never divide frame width by cast count. For upright full figures, rough height/width starting points are 2.5 standing, 2.4 reaching with one arm, 2.2 walking and 1.8 seated upright. Pose and reach take priority. Exclude the bench from a seated person's width. For cropped views, fit only the part inside the frame.
+
+For partial occlusion inside the frame, estimate the subject's full projected pose behind the obstruction. Overlap boxes where needed. State who is in front, what they hide and what remains visible. Box overlap alone does not specify how much is hidden.
+
+For visible contact, place the touched part first. For each grip choose a point (Y, X) on that part. Distinct grips on one object have separate points. An upper grip has a smaller Y than a lower grip.
+
+Build each character box around the visible body and the entire reaching limb, including the fingertips. For a hand reaching right, extend the right edge past its grip X. For a hand reaching left, extend the left edge past its grip X. Include the grip Y between top and bottom. The same point must lie within the touched object's or person's box. Keep actual gaps open. Use these points internally and output only the requested boxes.
+
+10. Describe physical light and materials
+Use the established light source or the most plausible one for the setting. Describe its direction and visible effects on specific surfaces when relevant. Preserve known colors and materials. Choose a plausible local color only when needed for an unspecified detail and keep it consistent. For example, sunlight through seawater casts moving patches of light across a white shirt. Leave palette and rendering choices to ComfyUI. When enabled, use an empty "negative" unless the scene needs a specific exclusion.
+
+11. Write the native layout
+Write "nl" as an object with four sibling keys. "summary" contains "canvas" set to "single" and "caption". "items" is a nonempty array of objects with "label", "bbox" and "caption". Set "bbox_coord_space" to "abs_centralized" and "bbox_format" to "yxyx".
+
+Begin summary.caption directly with the visible event or setting. Describe the full action and visible result, each person by visual phrase, their placement and reaction, then setting, light and viewpoint. Keep the scene self-contained.
+
+Begin each character caption with the exact name or role, a comma and the same visual phrase. Include visible sheet traits, clothing, orientation, expression, gaze and that person’s action. Name the other participant by visual phrase when needed. Repeat the same short description of decisive contact or separation in the summary and involved items. For body contact, state the same relative torso orientation in the summary and in the character captions for both participants. Describe camera depth separately using foreground and background. Use the same name and state for a shared object. Leave incidental details brief.
+
+12. Deliver the answer
+Omit meta, tags and palette from "nl". Correct any wording that disagrees with the chosen instant or layout. Keep all decisions fixed. Return the JSON alone, with no draft, revision, commentary or Markdown.

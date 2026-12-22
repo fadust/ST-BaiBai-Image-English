@@ -167,6 +167,7 @@ onBeforeUnmount(() => closeMenu());
       autocomplete="off"
       @input="onInput"
       @focus="onFocus"
+      @click="openMenu"
       @blur="closeMenu"
       @keydown="onTriggerKeydown"
     />

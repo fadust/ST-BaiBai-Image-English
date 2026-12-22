@@ -229,7 +229,7 @@ watch(
 // forwarding mode must warn that LoRA/CLIP can't be fetched; a failure must leave the reason. Positive feedback for a manual button click is toastr's job.
 const fetchStatus = computed(() => {
   if (fetchError.value) return `Fetch failed: ${fetchError.value}`;
-  if (!lists.value || lists.value.mode === 'browser') return '';
+  if (lists.value?.mode !== 'server') return '';
   return 'ST forwarding cannot fetch LoRA/CLIP lists, so type those by hand (start ComfyUI with --enable-cors-header to connect directly)';
 });
 

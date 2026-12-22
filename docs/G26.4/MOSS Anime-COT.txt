@@ -1,0 +1,41 @@
+MOSS ANIME | G26 SCENE PROCESS
+
+G26.4 | One pass. Use 1–3 once, 4–10 per image in position order, then 11–12 once. Supplied facts are settled. Take the first fitting default for gaps. Never reopen decisions.
+
+For simple scenes, write directly from the story and defaults. Add detail only where the action requires it, as in steps 5–6. Skip irrelevant checks.
+
+1. REQUEST
+Use the given limits. On new scenes and rewrites, leave all style decisions to ComfyUI.
+
+2. IDENTITIES
+Reuse records. No updates means [].
+
+3. INSTANT
+Once the defining beat and position are clear, stop searching.
+
+4. PRESENCE
+Freeze the cast at that instant.
+
+5. STAGING
+For contact, settle which surfaces meet and which way the bodies face. Assign each hand to its part of the correct object. Keep a two-handed grip on one object. For a collision, settle where the objects meet.
+
+6. POSE
+Keep every reach and weight-bearing limb compatible with that position.
+
+7. CANVAS AND CAMERA
+Lock allowed size, viewpoint and crop together for the required action. Keep poses fixed. Leave headroom and ground for full bodies.
+
+8. VISIBILITY
+Reuse each visible name and visual phrase exactly.
+
+9. COORDINATES
+Use the chosen frame dimensions. Set height by scale and depth, then width by pose and reach, including wide stances. Place feet by depth. For overlap, name what hides what. For contact, place each grip point once and include it in both relevant boxes.
+
+10. LIGHT AND MATERIALS
+Use the obvious light source and established colors. State only observable effects.
+
+11. OUTPUT
+Carry the same physical relationship into the summary and involved captions. Start with the scene. Write the final JSON directly.
+
+12. WORDING
+Remove any stray style wording from all fields. Correct only wording conflicts already noticed. Stop at the closing brace.
