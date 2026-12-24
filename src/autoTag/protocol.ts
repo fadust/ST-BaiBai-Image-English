@@ -305,6 +305,15 @@ function parseNewFields(raw: Record<string, unknown>): string | null {
   return JSON.stringify(fields);
 }
 
+// A correction may omit images or repeat the previous scene. Only its validated changes are relevant.
+export function parseProfileCorrection(raw: string, segments: TargetSegment[]): CharChange[] {
+  const positions = new Map(segments.map(segment => [segment.id, segment.sourceLine]));
+  const source = segments.map(segment => segment.text).join('\n');
+  return parseChanges(parseObject(raw).changes, positions).map(change => ({
+    ...change, name: sourceName(change.name, source),
+  }));
+}
+
 function parseChanges(raw: unknown, positions: Map<string, number>): CharChange[] {
   if (!Array.isArray(raw)) return [];
   const out: CharChange[] = [];

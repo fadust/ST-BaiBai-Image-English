@@ -40,7 +40,7 @@ import {
   type CharTagEntry,
   type CharTagField,
 } from '@/state/charTags';
-import { injectImageTags, parseComicPlan, parseImagePlan, type ImagePlan } from '@/autoTag/protocol';
+import { injectImageTags, parseComicPlan, parseImagePlan, parseProfileCorrection, type ImagePlan } from '@/autoTag/protocol';
 import { bakeAppearance, comicAppearance, type ComicLayout } from '@/backends/mossLayout';
 import {
   clearAutoGenerateForFloor,
@@ -457,6 +457,10 @@ async function runForFloor(floor: number, opts: RunOptions = {}): Promise<void|S
     // 解析/校验放进 validate 回调:不过则请求历史如实记为失败(而非「HTTP 拿到文本」的绿色成功),
     // 错误原样抛回这里走重试——显示与行为同口径。
     const retries = Math.max(0, Math.floor(Number(settings.autoTag.retryCount) || 0));
+    // A named single-scene item relies on a sheet entry. Keep the first scene
+    // and valid changes while the existing retry loop asks for missing profiles.
+    let pending: ImagePlan | undefined;
+    const missing = new Set<string>();
     let plan: ImagePlan | null = null;
     let lastError = '';
     for (let attempt = 0; attempt <= retries && !plan; attempt++) {
@@ -468,7 +472,22 @@ async function runForFloor(floor: number, opts: RunOptions = {}): Promise<void|S
         // parsed 用对象壳装着:validate 闭包写入,await 之后读取——请求成功 + 验收通过才非空。
         // (直接 let 会被 TS 收窄成 null:闭包内的赋值控制流分析看不见。)
         const parsed: { plan: ImagePlan | null } = { plan: null };
+        const attemptMessages = messages.slice();
+        if (missing.size) {
+          const last = messages[messages.length - 1];
+          const correction = 'Registration correction only. The images are already planned. For this retry return {"images":[],"changes":[...]} with one field:"new" entry per missing name. Use exact names and position. A card description is evidence, not a saved profile. Keep established traits and distinctive features. Apply the registration rule per field: complete only missing hair colour, length or style, and eye colour. Both fields.hair and fields.eyes are required. Missing names: ';
+          attemptMessages[messages.length - 1] = { ...last, content: last.content + '\n\n' + correction + JSON.stringify([...missing]) };
+        }
         const validate = (raw: string) => {
+          if (pending) {
+            const corrections = parseProfileCorrection(raw, preparedTarget.segments);
+            for (const change of corrections) {
+              if (change.field === 'new' && missing.delete(change.name)) pending.changes.push(change);
+            }
+            if (missing.size) throw new Error('Missing valid appearance profiles: ' + [...missing].join(', '));
+            parsed.plan = pending;
+            return;
+          }
           // 漫画不受张数上下限约束(页数由 AI 按内容定),只要求至少一页。
           // 选段的张数交给 assignFocusImages 按组核对,解析时先不卡(多出的那张可能正是某组要的)
           const candidate = profile.comic
@@ -493,18 +512,32 @@ async function runForFloor(floor: number, opts: RunOptions = {}): Promise<void|S
           ) {
             throw new Error('NAI 4.5/V5 requires an nl appearance description for new profiles.');
           }
+          if (!slot && profile.formats?.json) {
+            const known = new Set(anchors.entries.map(entry => entry.name));
+            for (const change of candidate.changes) if (change.field === 'new') known.add(change.name);
+            for (const image of candidate.images) {
+              for (const item of JSON.parse(image.nl).items) {
+                if (item.label === 'character' && item.name && !known.has(item.name)) missing.add(item.name);
+              }
+            }
+            if (missing.size) {
+              pending = candidate;
+              throw new Error('Missing valid appearance profiles: ' + [...missing].join(', '));
+            }
+          }
           parsed.plan = candidate;
         };
         // 有重试时给 source 带上第几次,历史里两条记录一眼看出是重试关系
-        const source = slot
+        let source = slot
           ? `Rewrite (message  ${floor}  · image  ${slot.seq + 1}${retries > 0 ? `  · attempt  ${attempt + 1}` : ''})`
           : focusGroups
             ? `Selection (message  ${floor}  ·  ${focusGroups.length}  groups${retries > 0 ? `  · attempt  ${attempt + 1}` : ''})`
           : retries > 0
             ? `Auto-tag (message  ${floor}  · image  ${attempt + 1})`
             : `Auto-tag (message  ${floor} )`;
+        if (missing.size) source += ' · registration correction';
         if (usePreset) {
-          await requestViaPreset(messages, {
+          await requestViaPreset(attemptMessages, {
             signal: controller.signal,
             source,
             validate,
@@ -513,13 +546,13 @@ async function runForFloor(floor: number, opts: RunOptions = {}): Promise<void|S
             worldInfoScanPrompts: wiScanPrompts,
           });
         } else if (channel) {
-          await requestCompletion(channel, messages, {
+          await requestCompletion(channel, attemptMessages, {
             signal: controller.signal,
             source,
             validate,
           });
         } else {
-          await requestViaMainApi(messages, {
+          await requestViaMainApi(attemptMessages, {
             signal: controller.signal,
             source,
             validate,
