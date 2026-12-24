@@ -1,3 +1,4 @@
+import { splitBust } from '@/charBust/split';
 import { getContext, type STMessage } from '@/st/context';
 import { reactive } from 'vue';
 
@@ -13,28 +14,34 @@ import { reactive } from 'vue';
  * charTagLib 只是响应式派生缓存:合并基线(本聊天优先,全局补同名空缺) + 按楼层物理顺序重放自动变化。
  */
 
-export type CharTagField = 'fandom' | 'sex' | 'hair' | 'eyes' | 'skin' | 'body' | 'extra' | 'outfit';
-
-export const CHAR_TAG_FIELDS: readonly CharTagField[] = [
+export const CHAR_TAG_FIELDS = [
   'fandom',
   'sex',
+  'race',
+  'face',
   'hair',
   'eyes',
   'skin',
   'body',
+  'bust',
   'extra',
   'outfit',
-];
+] as const;
+
+export type CharTagField = (typeof CHAR_TAG_FIELDS)[number];
 
 export const CHAR_TAG_FIELD_LABELS: Record<CharTagField, string> = {
-  fandom: '同人身份 tag',
-  sex: '性别',
-  hair: '头发',
-  eyes: '眼睛',
-  skin: '肤色',
-  body: '体型',
-  extra: '标志特征',
-  outfit: '固定着装',
+  fandom: 'Fan-work identity tag',
+  sex: 'Gender',
+  race: 'Race / species',
+  face: 'Face',
+  hair: 'Hair',
+  eyes: 'Eyes',
+  skin: 'Skin',
+  body: 'Build',
+  bust: 'Bust',
+  extra: 'Distinctive features',
+  outfit: 'Signature outfit',
 };
 
 export type CharTagSource = 'book' | 'manual' | 'ai';
@@ -55,6 +62,8 @@ export interface CharTagEntry {
   fields: Record<CharTagField, string>;
   raw: string;
   nl: string;
+  /** Manual rendering direction. Never part of automatic changes or tag fields. */
+  visualStyle?: string;
   source: CharTagSource;
   desc: string;
   history: CharTagChangeRecord[];
@@ -151,7 +160,7 @@ export function lockedCharTagNames(): ReadonlySet<string> {
 }
 
 export function emptyCharFields(): Record<CharTagField, string> {
-  return { fandom: '', sex: '', hair: '', eyes: '', skin: '', body: '', extra: '', outfit: '' };
+  return { fandom: '', sex: '', race: '', face: '', hair: '', eyes: '', skin: '', body: '', bust: '', extra: '', outfit: '' };
 }
 
 export function charFieldsEmpty(fields: Record<CharTagField, string>): boolean {
@@ -200,7 +209,7 @@ function normalizeFields(raw: unknown): Record<CharTagField, string> {
     const value = (raw as Record<string, unknown>)[field];
     if (typeof value === 'string') fields[field] = value.trim();
   }
-  return fields;
+  return splitBust(fields);
 }
 
 function normalizeEntry(raw: unknown): CharTagEntry | null {
@@ -216,6 +225,7 @@ function normalizeEntry(raw: unknown): CharTagEntry | null {
     name,
     fields,
     raw: rawTag,
+    ...(typeof value.visualStyle === 'string' && value.visualStyle.trim() ? { visualStyle: value.visualStyle.trim() } : {}),
     nl: typeof value.nl === 'string' ? value.nl.trim() : '',
     source: value.source === 'book' || value.source === 'ai' ? value.source : 'manual',
     desc: typeof value.desc === 'string' ? value.desc : '',
@@ -479,7 +489,7 @@ function detachFromExistingFloors(...rawNames: Array<string | undefined>): void 
   }
   if (changed) {
     void context.saveChat?.().catch(error => {
-      console.warn('[柏宝绘] 手动角色变更已生效,但清理旧楼层角色记录保存失败', error);
+      console.warn('[BaiBai Image] Manual edit applied. Could not save cleanup of previous character records.', error);
     });
   }
 }
@@ -505,6 +515,7 @@ export function upsertCharTag(
     fields: normalizeFields(entry.fields),
     raw: entry.raw.trim(),
     nl: entry.nl.trim(),
+    ...(entry.visualStyle?.trim() ? { visualStyle: entry.visualStyle.trim() } : {}),
     source: entry.source,
     desc: entry.desc,
     history: entry.history.length
@@ -519,17 +530,17 @@ export function upsertCharTag(
           field,
           from: previous.fields[field],
           to: next.fields[field],
-          reason: '手动编辑',
+          reason: 'Manual editing',
           floor: -1,
           at,
         });
       }
     }
     if (previous.raw !== next.raw && (previous.raw || next.raw)) {
-      pushHistory(next, { field: 'raw', from: previous.raw, to: next.raw, reason: '手动编辑', floor: -1, at });
+      pushHistory(next, { field: 'raw', from: previous.raw, to: next.raw, reason: 'Manual editing', floor: -1, at });
     }
     if (previous.nl !== next.nl && (previous.nl || next.nl)) {
-      pushHistory(next, { field: 'nl', from: previous.nl, to: next.nl, reason: '手动编辑', floor: -1, at });
+      pushHistory(next, { field: 'nl', from: previous.nl, to: next.nl, reason: 'Manual editing', floor: -1, at });
     }
   }
 
@@ -571,7 +582,7 @@ export function rollbackCharTag(name: string, record: CharTagChangeRecord): bool
     field: record.field,
     from: record.to,
     to: record.from,
-    reason: '手动回滚',
+    reason: 'Manual rollback',
     floor: -1,
     at: Date.now(),
   });

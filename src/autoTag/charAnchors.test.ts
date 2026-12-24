@@ -30,7 +30,7 @@ function entry(name: string, fields: Partial<Record<string, string>>, source: Ch
 describe('formatEntryForPrompt / buildLibraryText', () => {
   it('renders non-empty fields with labels in fixed order', () => {
     const text = formatEntryForPrompt(entry('小雪', { sex: '1girl', hair: 'long black hair', eyes: 'red eyes' }));
-    expect(text).toBe('- 小雪: 性别=1girl, 头发=long black hair, 眼睛=red eyes');
+    expect(text).toBe('- 小雪: Gender=1girl, Hair=long black hair, Eyes=red eyes');
   });
 
   it('falls back to raw tag when no structured fields', () => {
@@ -41,8 +41,8 @@ describe('formatEntryForPrompt / buildLibraryText', () => {
 
   it('builds the library block with a header', () => {
     const text = buildLibraryText([entry('小雪', { sex: '1girl' })]);
-    expect(text).toContain('【角色固定外貌库');
-    expect(text).toContain('- 小雪: 性别=1girl');
+    expect(text).toContain('【Fixed Character Appearance Library');
+    expect(text).toContain('- 小雪: Gender=1girl');
   });
 
   it('returns empty string for no entries', () => {
@@ -54,8 +54,8 @@ describe('formatEntryForPrompt / buildLibraryText', () => {
       [entry('小雪', { sex: '1girl' }), entry('张三', { sex: '1boy' })],
       new Set(['小雪']),
     );
-    expect(text).toContain('- 小雪 [locked]: 性别=1girl');
-    expect(text).toContain('- 张三: 性别=1boy');
+    expect(text).toContain('- 小雪 [locked]: Gender=1girl');
+    expect(text).toContain('- 张三: Gender=1boy');
     expect(text).toContain('[locked] are global and immutable');
     // 无锁定名时头部保持原样(不带锁定说明)
     expect(buildLibraryText([entry('小雪', { sex: '1girl' })])).not.toContain('immutable');
@@ -137,7 +137,7 @@ describe('positioned character state', () => {
     const entries = [entry('小雪', { sex: '1girl', hair: 'long black hair', eyes: 'blue eyes' })];
     const resolved = resolveCharAnchors(entries);
     expect(resolved.entries).toBe(entries);
-    expect(resolved.text).toContain('- 小雪: 性别=1girl');
+    expect(resolved.text).toContain('- 小雪: Gender=1girl');
     expect(resolveCharAnchors([]).text).toBeNull();
   });
 
@@ -189,4 +189,16 @@ describe('positioned character state', () => {
       '1boy, long red hair, standing',
     );
   });
+});
+
+it('keeps manual style local in prose and out of the tag line across permanent changes', () => {
+  const mara = { ...entry('Mara', { hair: 'red hair' }), visualStyle: 'pastel' };
+  const kit = entry('Kit', { hair: 'silver hair' });
+  const ops = [{ op: createCharTagSetOp('Mara', 'hair', 'blue hair')!, sourceLine: 2 }];
+  const resolve = (line: number, mode: 'nl' | 'tag') =>
+    applyPositionedCharRefs('@Mara greets @Kit', [mara, kit], ops, line, mode).text;
+  expect(resolve(1, 'nl')).toBe('red hair, rendered in pastel greets silver hair');
+  expect(resolve(2, 'nl')).toBe('blue hair, rendered in pastel greets silver hair');
+  expect(resolve(2, 'tag')).toBe('blue hair greets silver hair');
+  expect(buildLibraryText([mara])).toContain('pastel');
 });

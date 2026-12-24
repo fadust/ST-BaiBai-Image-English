@@ -7,6 +7,8 @@ import {
   failImage,
   failLlm,
   finishLlm,
+  cacheHitRate,
+  patchImagePrompt,
   patchLlmMessages,
   patchLlmTokens,
   records,
@@ -83,8 +85,8 @@ describe('截断', () => {
     expect(out.length).toBeLessThan(long.length);
     expect(out.startsWith(head)).toBe(true);
     expect(out.endsWith(tail)).toBe(true);
-    expect(out).toContain(`原长 ${long.length} 字符`);
-    expect(out).toContain('中间已截断 500 字符');
+    expect(out).toContain(`of ${long.length} characters`);
+    expect(out).toContain('Omitted 500 characters');
   });
 
   it('登记时对每条 message 都截断', () => {
@@ -99,7 +101,7 @@ describe('截断', () => {
       ],
     });
     const record = records.find(r => r.id === id) as LlmRecord;
-    expect(record.messages[0].content).toContain('已截断');
+    expect(record.messages[0].content).toContain('Omitted');
     expect(record.messages[1].content).toBe('短的');
   });
 
@@ -110,7 +112,7 @@ describe('截断', () => {
       { role: 'user', content: '任务' },
     ]);
     const record = records[0] as LlmRecord;
-    expect(record.messages[0].content).toContain('已截断');
+    expect(record.messages[0].content).toContain('Omitted');
     expect(record.messages[1].content).toBe('任务');
   });
 
@@ -122,7 +124,7 @@ describe('截断', () => {
       completionTokens: null,
       tokensEstimated: true,
     });
-    expect((records[0] as LlmRecord).response).toContain('已截断');
+    expect((records[0] as LlmRecord).response).toContain('Omitted');
   });
 });
 
@@ -244,4 +246,21 @@ describe('safeHistory', () => {
   it('正常时原样返回结果', () => {
     expect(safeHistory(() => 42)).toBe(42);
   });
+});
+
+it('retains provider cache usage when a planner response fails validation', () => {
+  failLlm(llm(), 'Rejected', false, 'bad json', {promptTokens: 100, completionTokens: 20, cacheReadTokens: 60});
+  const record = records[0] as LlmRecord;
+  expect(record.response).toBe('bad json');
+  expect(cacheHitRate(record)).toBe(0.6);
+  expect(cacheHitRate({...record, tokensEstimated:true})).toBeNull();
+});
+
+it('keeps assembled and encoder fields independent of the original prompt on failure', () => {
+  const id = beginImage({backend:'comfyui', model:'Moss', prompt:'saved', nl:'scene', negative:'', characters:[], seed:1, size:'portrait', floor:2, seq:1});
+  const encoder = [{node:'CLIP', text:'resolved'}];
+  patchImagePrompt(id, 'assembled', 'negative', 'rendered', encoder);
+  encoder[0].text = 'later';
+  failImage(id, 'connection dropped');
+  expect(records[0]).toMatchObject({prompt:'saved', nl:'scene', finalPrompt:'assembled', finalNegative:'negative', finalNl:'rendered', encoder:[{node:'CLIP',text:'resolved'}]});
 });

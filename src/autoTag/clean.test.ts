@@ -61,12 +61,12 @@ describe('prompt body cleaning', () => {
 
   it('cleans historical floors like BaiBai Book while preserving image tags', () => {
     expect(cleanHistoryText(source, ['snow', 'bbi_image'])).toBe(
-      `(起始时间:2026/8/16 10:00)
+      `(Start time:2026/8/16 10:00)
 第一段正文
 
 <bbi_image>1girl, silver hair<size>portrait</size></bbi_image>
 第二段正文
-(结束时间:2026/8/16 10:05)`,
+(End time:2026/8/16 10:05)`,
     );
   });
 

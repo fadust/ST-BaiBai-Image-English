@@ -77,7 +77,7 @@ export const NAI_SAMPLERS: { value: string; label: string }[] = [
 ];
 
 export const NAI_NOISE_SCHEDULES: { value: string; label: string }[] = [
-  { value: 'karras', label: 'Karras(推荐)' },
+  { value: 'karras', label: 'Karras (recommended)' },
   { value: 'native', label: 'Native' },
   { value: 'exponential', label: 'Exponential' },
   { value: 'polyexponential', label: 'Polyexponential' },
@@ -296,7 +296,7 @@ export function skipCfgAboveSigma(width: number, height: number, model: string, 
  */
 export function naiEndpoint(url: string, path: string): string {
   const base = url.trim().replace(/\/+$/, '');
-  if (!base) throw new NaiError('请先填写 NAI 接口地址');
+  if (!base) throw new NaiError('Enter the NAI API URL first');
   const seg = path.replace(/^\/+/, '');
   if (base.endsWith(`/ai/${seg}`) || base.endsWith(`/${seg}`)) return base;
   return `${base}/ai/${seg}`;
@@ -310,13 +310,13 @@ export interface NaiSize {
 /** 解析「832×1216 / 832x1216」;宽高须为 64 的倍数、256–2048。 */
 export function parseResolution(text: string): NaiSize {
   const size = parseSize(text);
-  if (!size) throw new NaiError(`分辨率格式无效:${text || '(空)'};应如 832×1216`);
+  if (!size) throw new NaiError(`Invalid resolution ${text || '(empty)'} — expected a size such as 832×1216`);
   const { width, height } = size;
   if (width % 64 !== 0 || height % 64 !== 0) {
-    throw new NaiError(`分辨率 ${width}×${height} 不是 64 的倍数,NAI 要求宽高均为 64 的倍数`);
+    throw new NaiError(`Resolution ${width}×${height} is invalid. NAI requires both dimensions to be multiples of 64.`);
   }
   if (width < 256 || height < 256 || width > 2048 || height > 2048) {
-    throw new NaiError(`分辨率 ${width}×${height} 超出 NAI 允许范围(256–2048)`);
+    throw new NaiError(`Resolution ${width}×${height} is outside the NAI range (256–2048)`);
   }
   return { width, height };
 }
@@ -380,7 +380,7 @@ export interface NaiGenerateValues {
 export const BUILTIN_NAI_ARTISTS: readonly NaiArtistPreset[] = [
   {
     id: 'bi_default',
-    name: '默认画师串',
+    name: 'Default artist tags',
     prompt:
       '0.8::nnmbpx::,0.8::artist:yalmyu::,0.1::smilesmile1312,::,  artist:sh_(shinh), 0.4::chen bin::,0.4::dayama::,healthyman,bacheally,',
     quality: '',
@@ -795,14 +795,14 @@ async function naiHttpError(resp: Response, label: string): Promise<NaiError> {
   const retryAfterMs = parseRetryAfter(resp.headers?.get('Retry-After'));
   switch (resp.status) {
     case 400:
-      return new NaiError(`${label}:请求校验失败:${detail.slice(0, 300)}`, resp.status, retryAfterMs);
+      return new NaiError(`${label}: Request validation failed. ${detail.slice(0, 300)}`, resp.status, retryAfterMs);
     case 401:
-      return new NaiError(`${label}:API Key 错误或无效`, resp.status, retryAfterMs);
+      return new NaiError(`${label}: Invalid API key`, resp.status, retryAfterMs);
     case 402:
-      return new NaiError(`${label}:需要有效订阅(402)`, resp.status, retryAfterMs);
+      return new NaiError(`${label}: Active subscription required (402)`, resp.status, retryAfterMs);
     case 429:
       return new NaiError(
-        `${label}:请求过于频繁(429),已自动退避重试;仍失败请调低「同时出图数」或稍后再试`,
+        `${label}: Rate limit reached (429). Automatic retries used a delay. Reduce concurrent images or try again later.`,
         resp.status,
         retryAfterMs,
       );
@@ -816,15 +816,15 @@ export async function testNaiConnection(
   nai: Pick<NaiRunConfig, 'url' | 'key'>,
   signal?: AbortSignal,
 ): Promise<{ message: string }> {
-  if (!nai.key.trim()) throw new NaiError('请先填写 API Key');
+  if (!nai.key.trim()) throw new NaiError('Enter the API key first');
   const resp = await fetch(naiEndpoint(nai.url, 'user/subscription'), {
     headers: { Authorization: `Bearer ${nai.key.trim()}` },
     signal,
   });
   if (resp.status === 404) {
-    return { message: '地址可达,但无订阅接口(第三方站);请以实际生图验证' };
+    return { message: 'This provider is reachable but has no subscription endpoint. Generate an image to verify access.' };
   }
-  if (!resp.ok) throw await naiHttpError(resp, '连接 NAI 失败');
+  if (!resp.ok) throw await naiHttpError(resp, 'Failed to connect to NAI');
   const data = (await resp.json().catch(() => null)) as {
     tier?: number;
     active?: boolean;
@@ -834,7 +834,7 @@ export async function testNaiConnection(
   const active = data?.subscription?.active ?? data?.active;
   const tierName = ['Free', 'Tablet', 'Scroll', 'Opus'][Number(tier)] ?? `Tier ${tier}`;
   return {
-    message: `连接正常:${tierName}${active === false ? '(订阅未激活)' : ''}`,
+    message: `Connected to ${tierName}${active === false ? ' (subscription inactive)' : ''}`,
   };
 }
 
@@ -844,10 +844,10 @@ export function unzipNaiImage(buffer: ArrayBuffer): { base64: string; filename: 
   try {
     files = unzipSync(new Uint8Array(buffer));
   } catch {
-    throw new NaiError('响应不是有效的 zip 包(第三方站可能返回了其他格式)');
+    throw new NaiError('Invalid ZIP response. This provider may use another format.');
   }
   const name = Object.keys(files).find(n => /\.(png|jpe?g|webp)$/i.test(n)) ?? Object.keys(files)[0];
-  if (!name) throw new NaiError('zip 包内没有图片文件');
+  if (!name) throw new NaiError('No image file in the ZIP archive');
   return { base64: uint8ToBase64(files[name]), filename: name };
 }
 
@@ -872,21 +872,21 @@ function summarizePreciseRefSkips(skipped: readonly PreciseRefSkipped[], model: 
   const unsupported = byReason.get('unsupported_model');
   if (unsupported?.length) {
     const hint = naiFixedSettings(model)
-      ? 'Medium 档不支持精准参考(请切换为 NAI 5 Full)'
-      : '当前模型不支持精准参考';
-    parts.push(`「${unsupported.join('、')}」因${hint}已跳过`);
+      ? 'NAI Medium does not support Precise Reference. Switch to NAI 5 Full.'
+      : 'This model does not support Precise Reference.';
+    parts.push(`Skipped ${unsupported.join(', ')} — ${hint}`);
   }
   const outfit = byReason.get('unsupported_outfit');
   if (outfit?.length) {
-    parts.push(`「${outfit.join('、')}」为服装参考,当前模型不支持已跳过`);
+    parts.push(`Skipped ${outfit.join(', ')} — this model does not support outfit references.`);
   }
   const overLimit = byReason.get('over_limit');
   if (overLimit?.length) {
-    parts.push(`「${overLimit.join('、')}」超出最多 ${PRECISE_REF_MAX_COUNT} 张上限已跳过`);
+    parts.push(`Skipped ${overLimit.join(', ')} — limit of ${PRECISE_REF_MAX_COUNT} references.`);
   }
   const missing = byReason.get('missing_image');
   if (missing?.length) {
-    parts.push(`「${missing.join('、')}」读取图片失败已跳过`);
+    parts.push(`Skipped ${missing.join(', ')} — image unavailable.`);
   }
   return parts.join('；');
 }
@@ -904,8 +904,8 @@ export async function generateNaiImage(
   signal?: AbortSignal,
   opts: { onRetry?: (info: NaiRetryInfo) => void } = {},
 ): Promise<NaiImageOutput> {
-  if (!nai.key.trim()) throw new NaiError('请先填写 NAI API Key');
-  if (!values.prompt.trim()) throw new NaiError('正向提示词不能为空');
+  if (!nai.key.trim()) throw new NaiError('Enter your NAI API key first');
+  if (!values.prompt.trim()) throw new NaiError('Positive prompt cannot be empty');
 
   // 画师串在发请求时解析一次，快照下来随图落盘：事后配方被删/改名也不丢。
   const artist = naiArtistUsage(nai);
@@ -926,15 +926,15 @@ export async function generateNaiImage(
         preparedRefImages.set(ref.id, prepared);
         loadedCount++;
       } catch (error) {
-        console.warn(`[柏宝绘] 读取/处理精准参考「${ref.name}」失败:`, error);
+        console.warn(`[BaiBai Image] Failed to process Precise Reference “${ref.name}”:`, error);
       }
     }
   }
   const prResult = applyPreciseRefs(params, nai, preparedRefImages);
   if (prResult.skipped.length) {
     const summary = summarizePreciseRefSkips(prResult.skipped, nai.model);
-    console.warn(`[柏宝绘] 精准参考跳过: ${summary}`);
-    toastr.warning(`精准参考${summary}`, '柏宝绘');
+    console.warn(`[BaiBai Image] Precise Reference: ${summary}`);
+    toastr.warning(`Precise Reference — ${summary}`, 'BaiBai Image');
   }
 
   // 2) Vibe Transfer:官方规定 4.5 下精准参考与 Vibe 互斥(有精准参考时跳过 Vibe)
@@ -942,8 +942,8 @@ export async function generateNaiImage(
   let appliedVibes: GenerationVibe[] = [];
   if (prExclusive && nai.vibes.length && naiSupportsVibes(nai.model)) {
     const names = nai.vibes.map(v => v.name).join('、');
-    console.warn(`[柏宝绘] 已启用精准参考,与 Vibe 互斥,已跳过 Vibe: ${names}`);
-    toastr.warning(`精准参考与 Vibe 互斥,本次已跳过 Vibe「${names}」`, '柏宝绘');
+    console.warn(`[BaiBai Image] Precise Reference enabled. Skipped incompatible Vibes: ${names}`);
+    toastr.warning(`Precise Reference and Vibes cannot run together. Skipped Vibes “${names}”`, 'BaiBai Image');
   } else {
     const activeVibes = naiSupportsVibes(nai.model) ? nai.vibes : [];
     const loaded = new Map<string, NaiVibeData>();
@@ -961,15 +961,15 @@ export async function generateNaiImage(
               },
         );
       } catch (error) {
-        console.warn(`[柏宝绘] 读取 vibe「${vibe.name}」失败:`, error);
+        console.warn(`[BaiBai Image] Failed to read Vibe “${vibe.name}”:`, error);
       }
     }
     const { applied, skipped } = applyVibes(params, nai, loaded);
     appliedVibes = applied;
     if (skipped.length) {
-      const reason = naiSupportsVibes(nai.model) ? '缺当前模型编码' : '当前模型不支持 Vibe Transfer';
-      console.warn(`[柏宝绘] 以下 vibe 因${reason}被跳过:`, skipped);
-      toastr.warning(`vibe「${skipped.join('、')}」${reason},已跳过`, '柏宝绘');
+      const reason = naiSupportsVibes(nai.model) ? 'Missing current model encoding' : 'Current model does not support Vibe Transfer';
+      console.warn(`[BaiBai Image] Skipped Vibes — ${reason}:`, skipped);
+      toastr.warning(`Skipped Vibes “${skipped.join(', ')}” — ${reason}`, 'BaiBai Image');
     }
   }
 
@@ -991,7 +991,7 @@ export async function generateNaiImage(
         body: req.body,
         signal,
       });
-      if (!resp.ok) throw await naiHttpError(resp, 'NAI 生图失败');
+      if (!resp.ok) throw await naiHttpError(resp, 'NAI image generation failed');
 
       const { base64, filename } = unzipNaiImage(await resp.arrayBuffer());
       const format = filename.split('.').pop()?.toLowerCase() || 'png';
@@ -1055,7 +1055,7 @@ export async function encodeVibeImage(
   signal?: AbortSignal,
   opts: { onRetry?: (info: NaiRetryInfo) => void } = {},
 ): Promise<string> {
-  if (!nai.key.trim()) throw new NaiError('请先填写 NAI API Key');
+  if (!nai.key.trim()) throw new NaiError('Enter your NAI API key first');
   return runNaiWithRetry(
     async () => {
       const resp = await fetch(naiEndpoint(nai.url, 'encode-vibe'), {
@@ -1067,10 +1067,10 @@ export async function encodeVibeImage(
         body: JSON.stringify({ image: imageBase64, information_extracted: infoExtracted, model }),
         signal,
       });
-      if (!resp.ok) throw await naiHttpError(resp, 'vibe 编码失败');
+      if (!resp.ok) throw await naiHttpError(resp, 'Vibe encoding failed');
       const bytes = new Uint8Array(await resp.arrayBuffer());
       if (bytes.length < 100) {
-        throw new NaiError(`vibe 编码数据异常(仅 ${bytes.length} 字节),接口可能返回了错误响应`);
+        throw new NaiError(`Invalid Vibe encoding (only ${bytes.length} bytes). The API may have returned an error.`);
       }
       return uint8ToBase64(bytes);
     },
@@ -1092,10 +1092,10 @@ export function parseNaiv4vibe(text: string): ImportedVibe {
   try {
     json = JSON.parse(text);
   } catch {
-    throw new NaiError('不是有效的 .naiv4vibe 文件(JSON 解析失败)');
+    throw new NaiError('Not a valid .naiv4vibe file (JSON parsing failed)');
   }
   if (json?.identifier !== 'novelai-vibe-transfer') {
-    throw new NaiError('不是 NovelAI vibe 文件(缺少 novelai-vibe-transfer 标识)');
+    throw new NaiError('Not a NovelAI vibe file (missing novelai-vibe-transfer identifier)');
   }
   const encodings: NaiVibeEncodings = {};
   for (const [modelKey, group] of Object.entries(json.encodings ?? {})) {
@@ -1110,9 +1110,9 @@ export function parseNaiv4vibe(text: string): ImportedVibe {
       };
     }
   }
-  if (!Object.keys(encodings).length) throw new NaiError('vibe 文件里没有可用的编码数据');
+  if (!Object.keys(encodings).length) throw new NaiError('No usable encodings in the Vibe file');
   return {
-    name: typeof json.name === 'string' && json.name ? json.name : '导入的 Vibe',
+    name: typeof json.name === 'string' && json.name ? json.name : 'Imported Vibe',
     image: typeof json.image === 'string' ? json.image : '',
     thumbnail: typeof json.thumbnail === 'string' ? json.thumbnail : '',
     encodings,

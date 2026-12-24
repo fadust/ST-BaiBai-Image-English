@@ -4,6 +4,7 @@ import {
   bakeAppearance,
   buildMossPrompt,
   comicAppearance,
+  singleAppearance,
   serializeComicLayout,
   toAbsCentralized,
   validateComicLayout,
@@ -32,7 +33,7 @@ describe('validateComicLayout', () => {
   it('rejects a zero-area bbox and unknown labels', () => {
     expect(() =>
       validateComicLayout({ summary: 's', items: [{ label: 'character', caption: 'c', bbox: [5, 0, 5, 9] }] }),
-    ).toThrow(/面积为 0/);
+    ).toThrow(/has zero area/);
     expect(() =>
       validateComicLayout({ summary: 's', items: [{ label: 'panel', caption: 'c', bbox: [0, 0, 9, 9] }] }),
     ).toThrow(/label/);
@@ -41,7 +42,7 @@ describe('validateComicLayout', () => {
   it('requires text on text items and defaults their caption', () => {
     expect(() =>
       validateComicLayout({ summary: 's', items: [{ label: 'text', caption: 'bubble', bbox: [0, 0, 9, 9] }] }),
-    ).toThrow(/text 不能为空/);
+    ).toThrow(/text cannot be empty/);
     const layout = validateComicLayout({ summary: 's', items: [{ label: 'text', text: '你好', bbox: [0, 0, 9, 9] }] });
     expect(layout.items[0]).toEqual({ label: 'text', caption: 'speech bubble', text: '你好', bbox: [0, 0, 9, 9] });
   });
@@ -152,4 +153,17 @@ describe('comicAppearance', () => {
     expect(bakeAppearance('white hair, waves', 'white hair')).toBe('white hair, waves');
     expect(bakeAppearance('waves', '')).toBe('waves');
   });
+});
+
+it('binds new traits and manual style locally once, retaining fandom only for single images', () => {
+  const entry = {
+    raw: '', nl: 'old appearance', visualStyle: 'watercolor',
+    fields: { fandom: 'Aria_\\(Dream_City\\)', race: 'elf', face: 'oval face', bust: 'small breasts', hair: 'auburn hair' },
+  };
+  const look = singleAppearance(entry);
+  expect(look).toBe('Aria from Dream City, a person with elf, oval face, auburn hair, small breasts, rendered in watercolor');
+  expect(comicAppearance(entry)).toBe('a person with elf, oval face, auburn hair, small breasts, rendered in watercolor');
+  const caption = bakeAppearance('walks in a borrowed cloak', look);
+  expect(bakeAppearance(caption, look)).toBe(caption);
+  expect(singleAppearance({ ...entry, visualStyle: '' })).not.toContain('rendered in');
 });

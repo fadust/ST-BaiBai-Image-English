@@ -100,12 +100,12 @@ export interface ComfyTemplateMeta {
 export const COMFY_TEMPLATES: Record<ComfySimpleTemplateId, ComfyTemplateMeta> = {
   checkpoint: {
     id: 'checkpoint',
-    label: 'Checkpoint 系(SD1.5/SDXL/Pony/Illustrious)',
+    label: 'Checkpoint family (SD1.5/SDXL/Pony/Illustrious)',
     modelKind: 'checkpoint',
-    modelLabel: '模型',
+    modelLabel: 'Model',
     vaeRequired: false,
     vaeLabel: 'VAE',
-    vaePlaceholder: '可留空,用模型内置',
+    vaePlaceholder: 'Optional; blank uses the model\'s built-in VAE',
     clips: [],
     supportsNegative: true,
     portraitSize: '832×1216',
@@ -114,9 +114,9 @@ export const COMFY_TEMPLATES: Record<ComfySimpleTemplateId, ComfyTemplateMeta> =
   },
   flux: {
     id: 'flux',
-    label: 'Flux 系',
+    label: 'Flux family',
     modelKind: 'unet',
-    modelLabel: '模型',
+    modelLabel: 'Model',
     vaeRequired: true,
     vaeLabel: 'VAE',
     vaePlaceholder: 'ae.safetensors',
@@ -131,9 +131,9 @@ export const COMFY_TEMPLATES: Record<ComfySimpleTemplateId, ComfyTemplateMeta> =
   },
   anima: {
     id: 'anima',
-    label: 'Anima 系(Qwen 链路)',
+    label: 'Anima family (Qwen chain)',
     modelKind: 'unet',
-    modelLabel: '模型',
+    modelLabel: 'Model',
     vaeRequired: true,
     vaeLabel: 'VAE',
     vaePlaceholder: 'qwen_image_vae.safetensors',
@@ -146,13 +146,13 @@ export const COMFY_TEMPLATES: Record<ComfySimpleTemplateId, ComfyTemplateMeta> =
   // 漫画模型:吃的不是 tag 而是 layout JSON(backends/mossLayout.ts),选它的方案恒为漫画类型
   moss: {
     id: 'moss',
-    label: 'MOSS-Image(漫画)',
+    label: 'MOSS-Image(Comic)',
     modelKind: 'unet',
-    modelLabel: '模型',
+    modelLabel: 'Model',
     vaeRequired: true,
     vaeLabel: 'VAE',
     vaePlaceholder: 'flux2-vae_small.safetensors',
-    clips: [{ key: 'clip1', label: 'Qwen3.5 文本编码器' }],
+    clips: [{ key: 'clip1', label: 'Qwen3.5 text encoder' }],
     supportsNegative: true,
     portraitSize: '1024×1536',
     landscapeSize: '1536×1024',
@@ -242,10 +242,10 @@ export function normalizeSimpleConfig(raw: unknown): ComfySimpleConfig {
  */
 export function validateSimpleConfig(simple: ComfySimpleConfig): string | null {
   const meta = COMFY_TEMPLATES[simple.template] ?? COMFY_TEMPLATES.checkpoint;
-  if (!simple.model.trim()) return `请选择${meta.modelLabel}`;
-  if (meta.vaeRequired && !simple.vae.trim()) return `请选择 ${meta.vaeLabel}`;
+  if (!simple.model.trim()) return `Please select ${meta.modelLabel}`;
+  if (meta.vaeRequired && !simple.vae.trim()) return `Please select ${meta.vaeLabel}`;
   for (const clip of meta.clips) {
-    if (!simple[clip.key].trim()) return `请选择 ${clip.label}`;
+    if (!simple[clip.key].trim()) return `Please select ${clip.label}`;
   }
   return null;
 }
@@ -551,13 +551,13 @@ export function buildSimpleWorkflow(simple: ComfySimpleConfig, values: SimpleGen
   const invalid = validateSimpleConfig(simple);
   if (invalid) throw new Error(invalid);
   if (!(values.width > 0) || !(values.height > 0)) {
-    throw new Error('请在 ComfyUI 渠道页填写竖屏与横屏尺寸（如 832×1216）');
+    throw new Error('Fill in the portrait and landscape sizes on the ComfyUI channel page (e.g. 832×1216)');
   }
   switch (simple.template) {
     case 'moss':
       // EmptyFlux2LatentImage 的宽高步进是 16,不是倍数会被 ComfyUI 拒收
       if (values.width % 16 || values.height % 16) {
-        throw new Error(`MOSS-Image 的尺寸必须是 16 的倍数(当前 ${values.width}×${values.height})`);
+        throw new Error(`MOSS-Image dimensions must be multiples of 16 (current ${values.width}×${values.height})`);
       }
       return buildMossWorkflow(simple, values);
     case 'flux':

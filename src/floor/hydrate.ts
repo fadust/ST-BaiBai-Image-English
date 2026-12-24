@@ -126,7 +126,7 @@ function unmountAll(): void {
  * 每张图都重新发起请求(ST 静态服务 max-age=0,每次都要重验证)——楼层里图越多,
  * 一次出图完成的请求风暴越大。patch 路径下 src 不变则 DOM 不动,零请求。
  */
-export function hydrateMessage(messageId: number, ctx: STContext): void {
+export function hydrateMessage(messageId: number, ctx: STContext, remountSeq?: number): void {
   const chatId = ctx.getCurrentChatId();
   const message = ctx.chat[messageId];
 
@@ -147,7 +147,7 @@ export function hydrateMessage(messageId: number, ctx: STContext): void {
         const anchors = [...mesText.querySelectorAll<HTMLElement>(BBI_SLOT_SELECTOR)];
         if (anchors.length !== tags.length) {
           console.warn(
-            `[柏宝绘] 楼层 #${messageId} 锚点 ${anchors.length} 个 ≠ 生图 tag ${tags.length} 个,按少者配对`,
+            `[BaiBai Image] Message #${messageId} has ${anchors.length} anchors and ${tags.length} image tags. Matching available pairs.`,
           );
         }
         const count = Math.min(anchors.length, tags.length);
@@ -195,7 +195,7 @@ export function hydrateMessage(messageId: number, ctx: STContext): void {
   // 挂载或差分更新
   for (const [key, { anchor, vnode }] of desired) {
     const existing = slotRegistry.get(key);
-    if (existing && existing.container.host === anchor) {
+    if (existing && existing.container.host === anchor && (remountSeq === undefined || vnode.props?.seq !== remountSeq)) {
       // 同锚点:render 同类型组件 → props patch,不重挂 DOM、不重跑 onMounted。
       // autoGenerate 标记由 onMounted 消费,但它只出现在「刚写入 tag」的锚点上
       // (写正文必触发 ST 重渲染、锚点必重建),走不到这条分支。
@@ -293,9 +293,9 @@ function warnHiddenByHost(host: Element): void {
   if (hiddenWarned.has(id)) return;
   hiddenWarned.add(id);
   console.warn(
-    `[柏宝绘] 楼层 #${floor ?? '?'} 的卡片已挂载但不可见:该楼 .mes_text 被 ST 的 ` +
-      'inline_media 规则整段隐藏(本楼有附件图且 extra.inline_image 为 false)。' +
-      '这是宿主的有意行为,插件不强行解除;如需看到卡片,请让该楼恢复显示正文。',
+    `[BaiBai Image] Message #${floor ?? '?'} has a mounted card hidden by ` +
+      'the ST inline_media rule (attachment present and extra.inline_image is false). ' +
+      'Show the message text again to see its card.',
   );
 }
 

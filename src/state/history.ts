@@ -59,6 +59,7 @@ export interface LlmRecord extends BaseRecord {
   response: string;
   promptTokens: number | null;
   completionTokens: number | null;
+  cacheReadTokens: number | null;
   /**
    * token 数是否为本地估算。
    * 真值只在「自建渠道 + 非流式」时拿得到(ST 代理原样透传上游 usage);
@@ -69,6 +70,10 @@ export interface LlmRecord extends BaseRecord {
 }
 
 export interface ImageRecord extends BaseRecord {
+  finalPrompt?: string;
+  finalNegative?: string;
+  finalNl?: string;
+  encoder?: { node: string; text: string }[];
   kind: 'image';
   backend: 'nai' | 'comfyui';
   /** NAI 模型名 / ComfyUI 当前工作流预设名。 */
@@ -87,7 +92,7 @@ export interface ImageRecord extends BaseRecord {
 export type HistoryRecord = LlmRecord | ImageRecord;
 
 /** 跟随主 API 时的渠道名占位。 */
-export const FOLLOW_MAIN_API = '跟随主 API';
+export const FOLLOW_MAIN_API = 'Follow main API';
 
 /**
  * 全部记录,**新的在前**(页面直接 v-for,不用每次 reverse)。
@@ -110,7 +115,7 @@ export function truncate(text: string): string {
   const omitted = text.length - MAX_CONTENT;
   return (
     `${text.slice(0, headLen)}` +
-    `\n…(中间已截断 ${omitted} 字符，原长 ${text.length} 字符)…\n` +
+    `\n…(Omitted ${omitted} characters from the middle of ${text.length} characters)…\n` +
     `${text.slice(text.length - tailLen)}`
   );
 }
@@ -187,12 +192,14 @@ export function beginLlm(info: LlmBegin): number {
     response: '',
     promptTokens: null,
     completionTokens: null,
+    cacheReadTokens: null,
     tokensEstimated: false,
   });
   return id;
 }
 
 export interface LlmFinish {
+  cacheReadTokens?: number | null;
   response: string;
   promptTokens: number | null;
   completionTokens: number | null;
@@ -208,19 +215,32 @@ export function finishLlm(id: number, info: LlmFinish): void {
   record.promptTokens = info.promptTokens;
   record.completionTokens = info.completionTokens;
   record.tokensEstimated = info.tokensEstimated;
+  record.cacheReadTokens = info.cacheReadTokens ?? null;
 }
 
 /**
  * 请求失败或被取消。aborted 与 error 分开:前者是用户主动取消,不是故障,
  * UI 用中性色而非红色。
  */
-export function failLlm(id: number, message: string, aborted = false, response = ''): void {
+export type LlmUsage = Pick<LlmRecord, 'promptTokens' | 'completionTokens' | 'cacheReadTokens'>;
+
+/** Fraction of actual input tokens served from the provider's cache. */
+export function cacheHitRate(record: Pick<LlmRecord, 'promptTokens' | 'cacheReadTokens' | 'tokensEstimated'>): number | null {
+  const { promptTokens, cacheReadTokens } = record;
+  if (record.tokensEstimated || promptTokens === null || cacheReadTokens === null
+    || !Number.isSafeInteger(promptTokens) || !Number.isSafeInteger(cacheReadTokens)
+    || promptTokens <= 0 || cacheReadTokens < 0 || cacheReadTokens > promptTokens) return null;
+  return cacheReadTokens / promptTokens;
+}
+
+export function failLlm(id: number, message: string, aborted = false, response = '', usage?: LlmUsage): void {
   const record = find(id);
   if (record?.kind !== 'llm') return;
   record.status = aborted ? 'aborted' : 'error';
   record.durationMs = Date.now() - record.startedAt;
   record.error = aborted ? '' : message;
   // 上游已返回但内容为空/协议失败时也保留原始返回,在历史里照常显示「返回」段。
+  if (usage) Object.assign(record, usage);
   if (response) record.response = truncate(response);
 }
 
@@ -286,6 +306,16 @@ export function beginImage(info: ImageBegin): number {
   return id;
 }
 
+/** Record text assembled locally. Linked or dynamic nodes may still transform it at runtime. */
+export function patchImagePrompt(id: number, positive: string, negative: string, nl?: string, encoder?: ImageRecord['encoder']): void {
+  const record = find(id);
+  if (record?.kind !== 'image') return;
+  record.finalPrompt = truncate(positive);
+  record.finalNegative = truncate(negative);
+  if (nl !== undefined) record.finalNl = truncate(nl);
+  if (encoder) record.encoder = encoder.map(({node, text}) => ({node, text: truncate(text)}));
+}
+
 export function finishImage(id: number): void {
   const record = find(id);
   if (record?.kind !== 'image') return;
@@ -325,7 +355,7 @@ export function safeHistory<T>(fn: () => T): T | null {
   try {
     return fn();
   } catch (e) {
-    console.debug('[柏宝绘] 请求历史记录失败(已忽略)', e);
+    console.debug('[BaiBai Image] Failed to request history (ignored)', e);
     return null;
   }
 }

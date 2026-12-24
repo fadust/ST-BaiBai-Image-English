@@ -41,7 +41,7 @@ export function readCurrentCardInfo(): ActiveCardInfo {
     return {
       key: `group:${ctx.groupId}`,
       kind: 'group',
-      name: group?.name?.trim() || ctx.name2?.trim() || '未命名群聊',
+      name: group?.name?.trim() || ctx.name2?.trim() || 'Unnamed group chat',
       avatar: '',
     };
   }

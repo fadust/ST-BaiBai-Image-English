@@ -198,3 +198,13 @@ describe('提升为全局 / 复制到本聊天', () => {
     expect(charTags.findCharTag('玩家')?.fields.sex).toBe('1boy');
   });
 });
+
+it('retains local manual style after reload and restores global style after removing the override', () => {
+  const global = { ...makeEntry('Mara', { race: 'elf' }), visualStyle: 'ink' };
+  globalTags.upsertGlobalCharTag(global);
+  charTags.upsertCharTag({ ...global, visualStyle: 'pastel' });
+  charTags.hydrateCharTags();
+  expect(charTags.findCharTag('Mara')?.visualStyle).toBe('pastel');
+  charTags.removeCharTag('Mara');
+  expect(charTags.findCharTag('Mara')?.visualStyle).toBe('ink');
+});

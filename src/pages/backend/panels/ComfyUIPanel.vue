@@ -49,6 +49,8 @@ import {
   type ComfyServer,
   type ComfyWorkflowPreset,
 } from '@/state/settings';
+import ComfyQuick from './ComfyQuick.vue';
+import { attachSet, changeMode, usage } from './comfyModes';
 import { computed, reactive, ref, watch } from 'vue';
 
 const testing = ref(false);
@@ -75,9 +77,9 @@ const deleteOpen = computed({
   },
 });
 const DELETE_TITLES: Record<DeleteTarget['type'], string> = {
-  plan: '删除出图方案',
-  prompt: '删除提示词',
-  server: '删除渠道',
+  plan: 'Delete workflow',
+  prompt: 'Delete prompt set',
+  server: 'Delete connection',
 };
 
 function confirmDelete() {
@@ -95,7 +97,7 @@ function kindLabel(kind: ComfyKind): string {
 
 /** 方案名列表(删除按钮 title / 弹窗里「改动会影响」共用)。 */
 function planNames(plans: ComfyWorkflowPreset[]): string {
-  return plans.map(w => `「${w.name || '未命名方案'}」`).join('');
+  return plans.map(w => `“${w.name || 'Untitled workflow'}”`).join('');
 }
 
 /** 按**解析后**的引用统计:悬空引用回落到谁,就算谁在用(与出图实际取值同口径)。 */
@@ -103,7 +105,7 @@ function plansUsingServer(id: string): ComfyWorkflowPreset[] {
   return settings.comfyui.workflows.filter(w => comfyServerFor(w).id === id);
 }
 function plansUsingPromptSet(id: string): ComfyWorkflowPreset[] {
-  return settings.comfyui.workflows.filter(w => comfyPromptSetFor(w).id === id);
+  return usage(id);
 }
 
 /* ============ 出图方案 ============ */
@@ -143,22 +145,24 @@ function addWorkflow() {
   // 新方案沿用当前方案的渠道、提示词(插画)与出场策略:多数人共用一套,省得每次新建都再选一遍
   const current = active.value;
   const preset: ComfyWorkflowPreset = {
-    ...newComfyWorkflow(`方案 ${settings.comfyui.workflows.length + 1}`, comfyServerFor(current).id),
-    ...(current.kind === 'illustration'
-      ? { promptSetId: comfyPromptSetFor(current).id, castMode: current.castMode }
+    ...newComfyWorkflow(`Workflow ${settings.comfyui.workflows.length + 1}`, comfyServerFor(current).id),
+    ...(current.kind !== 'comic'
+      ? { kind: current.kind, promptSetId: comfyPromptSetFor(current).id, castMode: current.castMode,
+        naturalLanguage: current.naturalLanguage, formatsByMode: { [current.kind]: current.formatsByMode?.[current.kind] } }
       : {}),
   };
   settings.comfyui.workflows.push(preset);
   openPlan(preset);
 }
 
-function duplicateWorkflow(source: ComfyWorkflowPreset) {
+function duplicateWorkflow(source: ComfyWorkflowPreset, activate = false) {
   // 拷全部字段(JSON/开关/尺寸/类型/引用一起复制),只换 id 与名字;id 生成仍由 settings 统一口径。
   // simple 是嵌套对象(含 loras 数组),必须深拷——浅拷会让两套预设共享同一份参数。
   const preset = {
     ...source,
+    promptSetIds: {...source.promptSetIds}, formatsByMode: {...source.formatsByMode}, disabledLoras: {...source.disabledLoras},
     id: newComfyWorkflow().id,
-    name: `${source.name || '未命名方案'} 副本`,
+    name: `${source.name || 'Untitled workflow'} copy`,
     simple: {
       ...source.simple,
       loras: source.simple.loras.map(lora => ({ ...lora })),
@@ -167,11 +171,11 @@ function duplicateWorkflow(source: ComfyWorkflowPreset) {
   const list = settings.comfyui.workflows;
   const index = list.findIndex(w => w.id === source.id);
   list.splice(index < 0 ? list.length : index + 1, 0, preset);
-  openPlan(preset);
+  if (activate) switchTo(preset); else openPlan(preset);
 }
 
 function askRemoveWorkflow(preset: ComfyWorkflowPreset) {
-  pendingDelete.value = { type: 'plan', id: preset.id, name: preset.name || '未命名方案' };
+  pendingDelete.value = { type: 'plan', id: preset.id, name: preset.name || 'Untitled workflow' };
 }
 
 function removeWorkflow(id: string) {
@@ -193,17 +197,12 @@ const isComic = computed(() => plan.value.kind === 'comic');
  * 切类型连带换提示词:提示词按类型分库,旧引用在新类型下必然错配
  * (comfyPromptSetFor 也会回落,但存着一个不生效的 id 就是暗格)。换成同类型内置,行为可预期。
  */
-function setKind(kind: ComfyKind) {
-  const target = plan.value;
-  if (target.kind === kind) return;
-  target.kind = kind;
-  target.promptSetId = builtinComfyPromptSet(kind).id;
-}
+function setKind(kind: ComfyKind) { changeMode(plan.value, kind); }
 
 function serverLabel(server: ComfyServer): string {
-  const name = server.name.trim() || '未命名渠道';
+  const name = server.name.trim() || 'Untitled connection';
   const url = server.url.trim();
-  return url ? `${name} · ${url}` : `${name}(未填地址)`;
+  return url ? `${name} · ${url}` : `${name} (No URL)`;
 }
 
 const serverOptions = computed(() =>
@@ -228,19 +227,20 @@ const promptLibrary = computed<ComfyPromptSet[]>(() => {
 const promptOptions = computed(() =>
   promptLibrary.value
     .filter(p => p.kind === plan.value.kind)
-    .map(p => ({ value: p.id, label: p.name || '未命名提示词' })),
+    .map(p => ({ value: p.id, label: p.name || 'Untitled prompt set' })),
 );
 
 const planPromptSetId = computed<string>({
   get: () => comfyPromptSetFor(plan.value).id,
   set: id => {
-    plan.value.promptSetId = id;
+    if (plan.value.formatsByMode) delete plan.value.formatsByMode[plan.value.kind];
+    attachSet(plan.value, id);
   },
 });
 
 const planPromptSetHint = computed(() => {
   const set = comfyPromptSetFor(plan.value);
-  return BUILTIN_PROMPT_HINTS[set.id] ?? (set.baseId ? `自定义（基于${builtinComfyPromptSet(set.kind, set.baseId).name.replace(/\(内置\)$/, '')}）` : '自定义提示词');
+  return BUILTIN_PROMPT_HINTS[set.id] ?? (set.baseId ? `Custom (based on ${builtinComfyPromptSet(set.kind, set.baseId).name.replace(/\(Built-in\)$/, '')})` : 'Custom prompt set');
 });
 
 const castModeOptions = CAST_MODES.map(m => ({ value: m.value, label: m.label }));
@@ -259,19 +259,19 @@ const planCastModeDesc = computed(
 type PromptTab = 'spec' | 'thinking';
 
 const PROMPT_TABS: { value: PromptTab; label: string }[] = [
-  { value: 'spec', label: '书写规范' },
-  { value: 'thinking', label: '思维链' },
+  { value: 'spec', label: 'Prompt instructions' },
+  { value: 'thinking', label: 'Paired COT' },
 ];
 
 // 与设置页「自定义提示词」同一组宏(条件段由 autoTag/prompt.ts 的 expandNlSections 展开)
 const NL_SECTION_MACROS = [
-  { token: '{{#nl}}', desc: '条件段开头：到 {{/nl}} 为止的内容只在开启「生成自然语言」时保留。' },
-  { token: '{{^nl}}', desc: '条件段开头：到 {{/nl}} 为止的内容只在关闭「生成自然语言」时保留。' },
-  { token: '{{/nl}}', desc: '条件段结尾，与 {{#nl}} 或 {{^nl}} 配对使用；不支持嵌套。' },
+  { token: '{{#nl}}', desc: 'Includes text until {{/nl}} only when natural language is enabled.' },
+  { token: '{{^nl}}', desc: 'Includes text until {{/nl}} only when natural language is disabled.' },
+  { token: '{{/nl}}', desc: 'Ends a block opened by {{#nl}} or {{^nl}}. Nested blocks are unsupported.' },
 ];
 const NL_SPEC_MACRO = {
   token: '{{nl}}',
-  desc: '自然语言规范；方案开启「生成自然语言」时展开，关闭时置空。不写此宏时，开启开关会自动追加到末尾。',
+  desc: 'Adds the natural language instructions when enabled. Without this macro they are appended at the end.',
 };
 
 interface PromptEditing {
@@ -303,13 +303,13 @@ const promptText = computed<string>({
 /** 库列表第二行:定位说明 + 谁在用它(改共享提示词前一眼能看到用途与波及面)。 */
 function promptSetMeta(set: ComfyPromptSet): string {
   const users = plansUsingPromptSet(set.id);
-  const usage = users.length ? `${planNames(users)}在用` : '';
+  const usage = users.length ? `${planNames(users)} in use` : '';
   if (isBuiltinComfyPromptSet(set.id)) {
     const hint = BUILTIN_PROMPT_HINTS[set.id];
-    const parts = [hint, usage || '只读,随插件更新'].filter(Boolean);
+    const parts = [hint, usage || 'Read-only, updates automatically'].filter(Boolean);
     return parts.join(' · ');
   }
-  return usage || '暂无方案使用';
+  return usage || 'No workflows attached';
 }
 
 function uniquePromptSetName(base: string): string {
@@ -358,9 +358,9 @@ function startNewPromptSet(kind: ComfyKind, source: ComfyPromptSet | null = null
   const baseId = promptBaseId(kind, source);
   const rawName = source
     ? isBuiltinComfyPromptSet(source.id)
-      ? `${source.name.replace(/\(内置\)$/, '')} 自定义`
-      : `${source.name} 副本`
-    : `我的${kindLabel(kind)}提示词`;
+      ? `${source.name.replace(/\(Built-in\)$/, '')} Custom`
+      : `${source.name} copy`
+    : `My ${kindLabel(kind)} prompt set`;
   const set = newComfyPromptSet(kind, uniquePromptSetName(rawName), baseId);
   editingPrompt.value = { id: set.id, kind, baseId, readonly: false, isNew: true, planId };
   loadPromptDraft(source ?? set, set.name, baseId);
@@ -385,7 +385,7 @@ function savePromptSet() {
   // 与所基于的内置一字不差就存空串:回落对应内置、随插件版本更新(同设置页自定义提示词口径)
   const spec = promptDraft.spec.trim() === builtin.spec.trim() ? '' : promptDraft.spec;
   const thinking = promptDraft.thinking.trim() === builtin.thinking.trim() ? '' : promptDraft.thinking;
-  const name = promptDraft.name.trim() || '未命名提示词';
+  const name = promptDraft.name.trim() || 'Untitled prompt set';
   const baseId = builtin.id !== defaultBuiltin.id ? builtin.id : undefined;
 
   if (e.isNew) {
@@ -398,11 +398,11 @@ function savePromptSet() {
       ...(baseId ? { baseId } : {}),
     });
     const plan = settings.comfyui.workflows.find(w => w.id === e.planId);
-    if (plan && plan.kind === e.kind) plan.promptSetId = e.id;
+    if (plan && plan.kind === e.kind) attachSet(plan, e.id);
   } else {
     const target = settings.comfyui.promptSets.find(p => p.id === e.id);
     if (!target) {
-      toastr.error('这套提示词已被删除', '柏宝绘');
+      toastr.error('This prompt set has been deleted', 'BaiBai Image');
       closePromptSet();
       return;
     }
@@ -423,9 +423,9 @@ function resetPromptTab() {
 
 const promptResetLabel = computed(() => {
   const e = editingPrompt.value;
-  if (!e) return '恢复内置';
-  const baseName = builtinComfyPromptSet(e.kind, e.baseId).name.replace(/\(内置\)$/, '');
-  return `恢复「${baseName}」`;
+  if (!e) return 'Restore default';
+  const baseName = builtinComfyPromptSet(e.kind, e.baseId).name.replace(/\(Built-in\)$/, '');
+  return `Restore “${baseName}”`;
 });
 
 function insertPromptMacro(token: string) {
@@ -435,7 +435,7 @@ function insertPromptMacro(token: string) {
 /** 漫画固定不生成自然语言(见 autoTagProfile),条件段对它没有意义,故不给宏。 */
 const promptMacros = computed(() => {
   const e = editingPrompt.value;
-  if (!e || e.readonly || e.kind !== 'illustration') return [];
+  if (!e || e.readonly || e.kind === 'comic') return [];
   return promptTab.value === 'spec' ? [NL_SPEC_MACRO, ...NL_SECTION_MACROS] : NL_SECTION_MACROS;
 });
 
@@ -444,29 +444,29 @@ const promptTabHint = computed(() => {
   if (!e) return '';
   if (promptTab.value === 'spec') {
     return e.kind === 'comic'
-      ? '拼进自动 tag 请求,说明如何把整楼剧情拆成漫画页、每页如何分格、每格写什么。'
-      : '拼进自动 tag 请求,约束 tag / nl 的书写规范。可用条件段按方案的「生成自然语言」开关取舍。';
+      ? 'The planner uses these instructions for page grouping and panel content.'
+      : 'Controls tag and prose instructions. Conditional sections follow the selected output format.';
   }
-  return '输出前思考清单,作为 system 压在任务消息之后(解析时自动剥掉思考块)。与书写规范配套使用。';
+  return 'This checklist follows the task as a system message. The parser removes the reasoning block. Pair it with the prompt instructions.';
 });
 
 /** 弹窗顶部的影响面说明:改共享提示词前得知道会波及谁。 */
 const promptImpact = computed(() => {
   const e = editingPrompt.value;
   if (!e) return '';
-  if (e.readonly) return '内置提示词只读,随插件版本更新。想改就复制一份成为自己的。';
+  if (e.readonly) return 'Built-in sets are read-only, duplicate to customize.';
   if (e.isNew) {
     const plan = settings.comfyui.workflows.find(w => w.id === e.planId);
     return plan && plan.kind === e.kind
-      ? `保存后方案${planNames([plan])}改用这套。`
-      : '保存后可在出图方案里选用。';
+      ? `Saving attaches this set to ${planNames([plan])}.`
+      : 'Available after saving.';
   }
   const users = plansUsingPromptSet(e.id);
-  return users.length ? `改动会影响:${planNames(users)}` : '暂无方案使用这套。';
+  return users.length ? `Changes affect:${planNames(users)}` : 'No workflows attached.';
 });
 
 function askRemovePromptSet(set: ComfyPromptSet) {
-  pendingDelete.value = { type: 'prompt', id: set.id, name: set.name || '未命名提示词' };
+  pendingDelete.value = { type: 'prompt', id: set.id, name: set.name || 'Untitled prompt set' };
 }
 
 function removePromptSet(id: string) {
@@ -478,19 +478,19 @@ function removePromptSet(id: string) {
 }
 
 function promptRemoveTitle(set: ComfyPromptSet): string {
-  if (isBuiltinComfyPromptSet(set.id)) return '内置提示词不能删除';
+  if (isBuiltinComfyPromptSet(set.id)) return 'Built-in prompt sets cannot be removed';
   const users = plansUsingPromptSet(set.id);
-  return users.length ? `正被${planNames(users)}使用,先给它们换一套再删` : '删除这套提示词';
+  return users.length ? `Used by ${planNames(users)}. Reassign before deleting.` : 'Delete prompt set';
 }
 
 /* ============ 渠道 ============ */
 
 function addServer() {
-  settings.comfyui.servers.push(newComfyServer(`渠道 ${settings.comfyui.servers.length + 1}`));
+  settings.comfyui.servers.push(newComfyServer(`Connection ${settings.comfyui.servers.length + 1}`));
 }
 
 function askRemoveServer(server: ComfyServer) {
-  pendingDelete.value = { type: 'server', id: server.id, name: server.name || '未命名渠道' };
+  pendingDelete.value = { type: 'server', id: server.id, name: server.name || 'Untitled connection' };
 }
 
 function removeServer(id: string) {
@@ -503,7 +503,7 @@ function removeServer(id: string) {
 
 function serverRemoveTitle(server: ComfyServer): string {
   const users = plansUsingServer(server.id);
-  return users.length ? `正被${planNames(users)}使用,先给它们换一个再删` : '删除这个渠道';
+  return users.length ? `Used by ${planNames(users)}. Reassign before deleting.` : 'Delete connection';
 }
 
 const testingServerId = ref('');
@@ -515,11 +515,11 @@ async function onTestServer(server: ComfyServer) {
   try {
     const result = await testComfyConnection({ ...effectiveComfyConn(), url: server.url });
     toastr.success(
-      result.mode === 'server' ? '连接正常（ST 后端转发）' : '连接正常（浏览器直连）',
+      result.mode === 'server' ? 'Connected via ST proxy' : 'Connected directly',
       server.name || 'ComfyUI',
     );
   } catch (error) {
-    toastr.error(errorMessage(error), `${server.name || 'ComfyUI'} 连接失败`);
+    toastr.error(errorMessage(error), `${server.name || 'ComfyUI'} connection failed`);
   } finally {
     testingServerId.value = '';
   }
@@ -530,8 +530,8 @@ async function onTestServer(server: ComfyServer) {
 // 分段开关文案要短:上方已有「工作流」小标题,这里只说区别。
 // 顺序:默认项 custom 在左(与「存量预设/新预设都是自定义工作流」的口径一致)
 const modeOptions: Array<{ value: ComfyPresetMode; label: string }> = [
-  { value: 'custom', label: '自定义' },
-  { value: 'simple', label: '简易' },
+  { value: 'custom', label: 'Custom' },
+  { value: 'simple', label: 'Simple' },
 ];
 
 const templateOptions = COMFY_TEMPLATE_OPTIONS;
@@ -545,23 +545,28 @@ const fetchError = ref('');
 
 async function onFetchModels(silent = false) {
   if (fetching.value) return;
+  const url = comfyServerFor(plan.value).url;
   fetching.value = true;
   fetchError.value = '';
   try {
-    lists.value = await fetchComfyModelLists(comfyServerFor(plan.value).url, { force: !!lists.value });
+    const result = await fetchComfyModelLists(url, { force: !!lists.value });
+    if (comfyServerFor(plan.value).url !== url) return;
+    lists.value = result;
     if (!silent) {
       toastr.success(
         lists.value.mode === 'server'
-          ? '已拉取模型列表(ST 转发;LoRA/CLIP 需手输文件名)'
-          : '已拉取模型列表',
-        '柏宝绘',
+          ? 'Model list fetched (via ST forwarding; type LoRA/CLIP file names by hand)'
+          : 'Model list fetched',
+        'BaiBai Image',
       );
     }
   } catch (error) {
+    if (comfyServerFor(plan.value).url !== url) return;
     fetchError.value = errorMessage(error);
-    if (!silent) toastr.error(fetchError.value, '拉取模型列表失败');
+    if (!silent) toastr.error(fetchError.value, 'Failed to fetch the model list');
   } finally {
     fetching.value = false;
+    if (comfyServerFor(plan.value).url !== url && comfyServerFor(plan.value).url.trim()) void onFetchModels(true);
   }
 }
 
@@ -576,27 +581,27 @@ watch(
   },
 );
 watch(
-  () => [planOpen.value, plan.value.id, plan.value.mode] as const,
+  () => [planOpen.value, plan.value.id, plan.value.mode, inUse.value, plan.value.serverId] as const,
   () => {
     if (
-      planOpen.value &&
-      plan.value.mode === 'simple' &&
+      (planOpen.value || inUse.value) &&
       !lists.value &&
       !fetching.value &&
       comfyServerFor(plan.value).url.trim()
     ) {
       void onFetchModels(true);
     }
-  },
+  }, { immediate: true },
 );
 
 // 刷新按钮左边那格说明:列表从哪来、缺什么、为什么没拉到。
 // 手动点按钮的正反馈由 toastr 负责。
 const fetchStatus = computed(() => {
-  if (fetchError.value) return `拉取失败:${fetchError.value}`;
-  if (!lists.value) return '尚未拉取模型列表';
-  if (lists.value.mode === 'browser') return `列表来自「${comfyServerFor(plan.value).name.trim() || '未命名渠道'}」`;
-  return 'ST 转发拿不到 LoRA/CLIP 列表,这两项需手输(ComfyUI 加 --enable-cors-header 可直连)';
+  if (fetchError.value) return `Fetch failed: ${fetchError.value}`;
+  if (!lists.value) return 'Model lists not loaded';
+  if (lists.value.mode === 'proxy') return 'Lists loaded through the local proxy.';
+  if (lists.value.mode === 'browser') return `Lists from “${comfyServerFor(plan.value).name.trim() || 'Untitled connection'}”`;
+  return 'ST forwarding cannot fetch LoRA/CLIP lists, so type those by hand (start ComfyUI with --enable-cors-header to connect directly)';
 });
 
 const modelOptions = computed(() => {
@@ -667,23 +672,19 @@ function removeLora(index: number) {
 const simpleState = computed(() => {
   const invalid = validateSimpleConfig(plan.value.simple);
   return invalid
-    ? { tone: 'error', text: '未就绪', detail: invalid }
-    : { tone: 'ok', text: '有效', detail: '' };
+    ? { tone: 'error', text: 'Not ready', detail: invalid }
+    : { tone: 'ok', text: 'valid', detail: '' };
 });
 
-const nlHint = computed(() =>
-  plan.value.mode === 'simple'
-    ? '额外写一段自然语言描述;简易模式下优先于 tag 作为正向提示词(Flux/Anima 建议开启)'
-    : '额外写一段自然语言描述,随 %nl% 注入工作流',
-);
+
 
 /** 药丸只显示一个词,具体原因放 title 悬浮提示,不占版面。列表摘要行也按它判「就绪」。 */
 function workflowStatus(json: string): { tone: string; text: string; detail: string } {
-  if (!json.trim()) return { tone: 'muted', text: '未填写', detail: '' };
+  if (!json.trim()) return { tone: 'muted', text: 'Not configured', detail: '' };
   try {
     const placeholders = getWorkflowPlaceholders(json);
-    if (!placeholders.includes('prompt')) {
-      return { tone: 'error', text: '缺 %prompt%', detail: 'JSON 有效，但缺少必需的 %prompt% 占位符' };
+    if (!placeholders.includes('prompt') && !placeholders.includes('nl')) {
+      return { tone: 'error', text: 'No positive input', detail: 'Include %prompt% or %nl% in the workflow.' };
     }
     const unknown = placeholders.filter(
       name => !['prompt', 'negative_prompt', 'seed', 'nl', 'width', 'height'].includes(name),
@@ -691,17 +692,17 @@ function workflowStatus(json: string): { tone: string; text: string; detail: str
     if (unknown.length) {
       return {
         tone: 'error',
-        text: '占位符不支持',
-        detail: `暂不支持：${unknown.map(name => `%${name}%`).join('、')}`,
+        text: 'Unsupported placeholder',
+        detail: `Not supported yet: ${unknown.map(name => `%${name}%`).join(', ')}`,
       };
     }
     return {
       tone: 'ok',
-      text: '有效',
-      detail: `已识别 ${placeholders.map(name => `%${name}%`).join('、')}`,
+      text: 'valid',
+      detail: `Recognized ${placeholders.map(name => `%${name}%`).join(', ')}`,
     };
   } catch (error) {
-    return { tone: 'error', text: 'JSON 无效', detail: errorMessage(error) };
+    return { tone: 'error', text: 'Invalid JSON', detail: errorMessage(error) };
   }
 }
 
@@ -711,7 +712,7 @@ const modeState = computed(() =>
 );
 
 function errorMessage(error: unknown): string {
-  if (error instanceof DOMException && error.name === 'AbortError') return '操作已取消';
+  if (error instanceof DOMException && error.name === 'AbortError') return 'Operation canceled';
   return error instanceof Error ? error.message : String(error);
 }
 
@@ -720,22 +721,22 @@ async function onTestConnection() {
   testing.value = true;
   try {
     const result = await testComfyConnection(effectiveComfyConn());
-    toastr.success(result.mode === 'server' ? 'ComfyUI 连接正常（ST 后端转发）' : 'ComfyUI 连接正常（浏览器直连）');
+    toastr.success(result.mode === 'server' ? 'ComfyUI connection OK (via ST backend forwarding)' : 'ComfyUI connection OK (direct from browser)');
   } catch (error) {
-    toastr.error(errorMessage(error), 'ComfyUI 连接失败');
+    toastr.error(errorMessage(error), 'ComfyUI connection failed');
   } finally {
     testing.value = false;
   }
 }
 
 const purposeLabels: Record<WorkflowBindingPurpose, string> = {
-  positive_tag: '正向 tag',
-  positive_nl: '独立自然语言',
-  positive_combined: '正向 tag + 自然语言共用',
-  negative: '负面提示词',
-  seed: '随机种子',
-  width: '主画布宽度',
-  height: '主画布高度',
+  positive_tag: 'Positive tags',
+  positive_nl: 'Separate natural language',
+  positive_combined: 'Positive tags + natural language, shared',
+  negative: 'Negative prompt',
+  seed: 'Random seed',
+  width: 'Main canvas width',
+  height: 'Main canvas height',
 };
 
 async function onAutoConfigure() {
@@ -745,7 +746,7 @@ async function onAutoConfigure() {
   try {
     const result = await configureWorkflowWithAi(plan.value.workflow);
     if (!result.changes.length) {
-      toastr.info('工作流中的动态参数已经配置，无需修改', '柏宝绘');
+      toastr.info('The workflow\'s dynamic parameters are already set up; nothing to change.', 'BaiBai Image');
       return;
     }
     assistResult.value = result;
@@ -753,7 +754,7 @@ async function onAutoConfigure() {
     assistTargetId.value = targetId;
     assistOpen.value = true;
   } catch (error) {
-    toastr.error(errorMessage(error), 'AI 配置工作流失败');
+    toastr.error(errorMessage(error), 'AI workflow configuration failed');
   } finally {
     configuring.value = false;
   }
@@ -769,18 +770,18 @@ function closeAssist() {
 function applyAssist() {
   try {
     const target = settings.comfyui.workflows.find(w => w.id === assistTargetId.value);
-    if (!target) throw new Error('目标工作流已被删除，请重新配置');
+    if (!target) throw new Error('The target workflow was deleted; configure it again');
     const placeholders = getWorkflowPlaceholders(assistDraft.value);
-    if (!placeholders.includes('prompt')) throw new Error('预览工作流缺少 %prompt% 占位符');
+    if (!placeholders.includes('prompt') && !placeholders.includes('nl')) throw new Error('The preview requires %prompt% or %nl%.');
     target.workflow = assistDraft.value;
     const name = target.name;
     closeAssist();
-    toastr.success(`已应用 AI 配置的工作流（${name}）`, '柏宝绘');
+    toastr.success(`Applied the AI-configured workflow (${name})`, 'BaiBai Image');
     if (placeholders.includes('nl') && !target.naturalLanguage) {
-      toastr.info('工作流已配置 %nl%；需要时请在方案的「画面」里开启「生成自然语言」', '柏宝绘');
+      toastr.info('Configured %nl%. Choose Natural language or JSON in Generation settings.', 'BaiBai Image');
     }
   } catch (error) {
-    toastr.error(errorMessage(error), '工作流无法应用');
+    toastr.error(errorMessage(error), 'Could not apply the workflow');
   }
 }
 </script>
@@ -788,9 +789,12 @@ function applyAssist() {
 <template>
   <div class="panel">
     <div class="bbi-sections">
-      <Collapsible title="出图方案">
+      <button v-if="!inUse" class="bbi-btn bbi-btn-sm bbi-btn-primary" type="button" @click="settings.defaultBackend = 'comfyui'">Use ComfyUI</button>
+      <ComfyQuick :key="active.id" :plan="active" :lists="lists" :status="fetchStatus" :fetching="fetching"
+        @advanced="openPlan(active)" @duplicate="duplicateWorkflow(active,true)" @refresh="onFetchModels()" />
+      <Collapsible title="Manage workflows" :open="false">
         <!-- 只是一张列表:点行切换出图用的方案,点 ✎ 才弹出它的全部设置 -->
-        <div class="grp" role="radiogroup" aria-label="出图方案">
+        <div class="grp" role="radiogroup" aria-label="Workflows">
           <div
             v-for="w in settings.comfyui.workflows"
             :key="w.id"
@@ -802,21 +806,21 @@ function applyAssist() {
               type="button"
               role="radio"
               :aria-checked="w.id === active.id"
-              :title="w.id === active.id ? '当前出图用的方案' : '改用这套方案出图'"
+              :title="w.id === active.id ? 'Active workflow' : 'Activate workflow'"
               @click="switchTo(w)"
             >
               <span class="plan-radio" aria-hidden="true"></span>
-              <span class="item-name">{{ w.name || '未命名方案' }}</span>
+              <span class="item-name">{{ w.name || 'Untitled workflow' }}</span>
             </button>
             <span class="item-ops">
-              <button class="icon-btn" type="button" title="编辑这套方案" aria-label="编辑这套方案" @click="openPlan(w)">
+              <button class="icon-btn" type="button" title="Edit workflow" aria-label="Edit workflow" @click="openPlan(w)">
                 <Icon name="edit" :size="14" />
               </button>
               <button
                 class="icon-btn"
                 type="button"
-                title="复制这套方案"
-                aria-label="复制这套方案"
+                title="Duplicate workflow"
+                aria-label="Duplicate workflow"
                 @click="duplicateWorkflow(w)"
               >
                 <Icon name="copy" :size="14" />
@@ -825,8 +829,8 @@ function applyAssist() {
                 class="icon-btn is-danger"
                 type="button"
                 :disabled="!canRemove"
-                :title="canRemove ? '删除这套方案' : '至少要保留一套方案'"
-                aria-label="删除这套方案"
+                :title="canRemove ? 'Delete workflow' : 'Keep at least one workflow'"
+                aria-label="Delete workflow"
                 @click="askRemoveWorkflow(w)"
               >
                 <Icon name="trash" :size="14" />
@@ -837,39 +841,39 @@ function applyAssist() {
         <div class="list-foot">
           <button class="bbi-btn bbi-btn-sm" type="button" @click="addWorkflow">
             <Icon name="plus" :size="12" />
-            新建方案
+            New workflow
           </button>
           <span class="list-foot-spacer"></span>
           <button
             class="quiet-btn"
             type="button"
             :disabled="testing"
-            title="测试当前方案所用的渠道"
+            title="Test active connection"
             @click="onTestConnection"
           >
             <Icon name="plug" :size="13" />
-            {{ testing ? '连接中…' : '测试连接' }}
+            {{ testing ? 'Connecting…' : 'Test connection' }}
           </button>
-          <span v-if="inUse" class="in-use"><Icon name="check" :size="13" /> 正在用 ComfyUI 出图</span>
+          <span v-if="inUse" class="in-use"><Icon name="check" :size="13" /> Using ComfyUI </span>
           <button
             v-else
             class="bbi-btn bbi-btn-sm bbi-btn-primary"
             type="button"
             @click="settings.defaultBackend = 'comfyui'"
           >
-            用 ComfyUI 出图
+            Use ComfyUI
           </button>
         </div>
       </Collapsible>
 
-      <Collapsible title="提示词库" :open="false">
+      <Collapsible title="Prompt library" :open="false">
         <div class="grp">
           <div v-for="set in promptLibrary" :key="set.id" class="grp-item">
             <button class="item-main" type="button" @click="openPromptSet(set)">
               <span class="item-body">
                 <span class="item-title">
                   <span class="kind-tag" :class="`is-${set.kind}`">{{ kindLabel(set.kind) }}</span>
-                  <span class="item-name">{{ set.name || '未命名提示词' }}</span>
+                  <span class="item-name">{{ set.name || 'Untitled prompt set' }}</span>
                 </span>
                 <span class="item-meta">{{ promptSetMeta(set) }}</span>
               </span>
@@ -878,8 +882,8 @@ function applyAssist() {
               <button
                 class="icon-btn"
                 type="button"
-                :title="isBuiltinComfyPromptSet(set.id) ? '查看这套提示词' : '编辑这套提示词'"
-                :aria-label="isBuiltinComfyPromptSet(set.id) ? '查看这套提示词' : '编辑这套提示词'"
+                :title="isBuiltinComfyPromptSet(set.id) ? 'View prompt set' : 'Edit prompt set'"
+                :aria-label="isBuiltinComfyPromptSet(set.id) ? 'View prompt set' : 'Edit prompt set'"
                 @click="openPromptSet(set)"
               >
                 <Icon :name="isBuiltinComfyPromptSet(set.id) ? 'eye' : 'edit'" :size="14" />
@@ -887,8 +891,8 @@ function applyAssist() {
               <button
                 class="icon-btn"
                 type="button"
-                title="复制为一套新的自定义提示词"
-                aria-label="复制这套提示词"
+                title="Duplicate as a custom set"
+                aria-label="Copy prompt set"
                 @click="startNewPromptSet(set.kind, set)"
               >
                 <Icon name="copy" :size="14" />
@@ -898,7 +902,7 @@ function applyAssist() {
                 type="button"
                 :disabled="isBuiltinComfyPromptSet(set.id) || plansUsingPromptSet(set.id).length > 0"
                 :title="promptRemoveTitle(set)"
-                aria-label="删除这套提示词"
+                aria-label="Delete prompt set"
                 @click="askRemovePromptSet(set)"
               >
                 <Icon name="trash" :size="14" />
@@ -915,24 +919,24 @@ function applyAssist() {
             @click="startNewPromptSet(k.value)"
           >
             <Icon name="plus" :size="12" />
-            新建{{ k.label }}提示词
+            New {{ k.label }} prompt set
           </button>
         </div>
         <p class="grp-foot">
-          每套提示词含「书写规范」与「思维链」两份,配套使用。内置的只读、随插件更新;想改就复制一份。正被方案使用的不能删除。
+          Each set pairs prompt instructions with a checklist, built-in sets update automatically; duplicate to edit. Reassign workflows before deleting sets.
         </p>
       </Collapsible>
 
-      <Collapsible title="渠道" :open="false">
+      <Collapsible title="Connection" :open="false">
         <div class="grp">
           <div v-for="server in settings.comfyui.servers" :key="server.id" class="grp-item srv-item">
             <input
               v-model="server.name"
               class="bbi-input srv-name"
               type="text"
-              placeholder="名称"
+              placeholder="Name"
               spellcheck="false"
-              aria-label="渠道名称"
+              aria-label="Connection name"
             />
             <input
               v-model="server.url"
@@ -940,15 +944,15 @@ function applyAssist() {
               type="text"
               placeholder="http://127.0.0.1:8188"
               spellcheck="false"
-              aria-label="渠道地址"
+              aria-label="Connection URL"
             />
             <span class="item-ops">
               <button
                 class="icon-btn"
                 type="button"
                 :disabled="!!testingServerId"
-                :title="testingServerId === server.id ? '连接中…' : '测试这个渠道'"
-                aria-label="测试这个渠道"
+                :title="testingServerId === server.id ? 'Connecting…' : 'Test connection'"
+                aria-label="Test connection"
                 @click="onTestServer(server)"
               >
                 <Icon :name="testingServerId === server.id ? 'refresh' : 'plug'" :size="14" />
@@ -958,7 +962,7 @@ function applyAssist() {
                 type="button"
                 :disabled="plansUsingServer(server.id).length > 0"
                 :title="serverRemoveTitle(server)"
-                aria-label="删除这个渠道"
+                aria-label="Delete connection"
                 @click="askRemoveServer(server)"
               >
                 <Icon name="trash" :size="14" />
@@ -969,30 +973,30 @@ function applyAssist() {
         <div class="list-foot">
           <button class="bbi-btn bbi-btn-sm" type="button" @click="addServer">
             <Icon name="plus" :size="12" />
-            添加渠道
+            Add connection
           </button>
         </div>
-        <p class="grp-foot">正被方案使用的渠道不能删除;先在方案里换到别的渠道。</p>
+        <p class="grp-foot">This connection is in use; reassign workflows before deleting it.</p>
       </Collapsible>
     </div>
 
     <ConfirmDialog
       v-model:open="deleteOpen"
       :title="pendingDelete ? DELETE_TITLES[pendingDelete.type] : ''"
-      confirm-text="删除"
+      confirm-text="Delete"
       confirm-icon="trash"
       tone="danger"
       @confirm="confirmDelete"
     >
-      确定删除「{{ pendingDelete?.name }}」？删除后无法恢复。
+      Delete “{{ pendingDelete?.name }}”? This cannot be undone.
     </ConfirmDialog>
 
     <!-- ===== 方案编辑弹窗:全部设置按「来源 / 画面 / 工作流」分组,改动即时生效 ===== -->
     <ModalMask :open="planOpen" @close="closePlan">
-      <div v-if="planOpen" class="bbi-modal plan-modal" role="dialog" aria-modal="true" aria-label="编辑出图方案">
+      <div v-if="planOpen" class="bbi-modal plan-modal" role="dialog" aria-modal="true" aria-label="Edit workflow">
         <header class="bbi-modal-head">
-          <span class="bbi-modal-title">编辑方案</span>
-          <button class="bbi-icon-mini" type="button" title="关闭" aria-label="关闭" @click="closePlan">
+          <span class="bbi-modal-title">Edit workflow</span>
+          <button class="bbi-icon-mini" type="button" title="Close" aria-label="Close" @click="closePlan">
             <Icon name="close" />
           </button>
         </header>
@@ -1001,17 +1005,17 @@ function applyAssist() {
           v-model="plan.name"
           class="bbi-input plan-name-input"
           type="text"
-          placeholder="方案名称"
+          placeholder="Workflow name"
           spellcheck="false"
-          aria-label="方案名称"
+          aria-label="Workflow name"
         />
 
         <section class="grp-sec">
-          <div class="grp-cap">来源</div>
+          <div class="grp-cap">Source</div>
           <div class="grp">
             <div class="grp-row">
-              <span class="grp-label">类型</span>
-              <div class="bbi-segmented seg-sm" role="radiogroup" aria-label="方案类型">
+              <span class="grp-label">Type</span>
+              <div class="bbi-segmented seg-sm" role="radiogroup" aria-label="Generation mode">
                 <button
                   v-for="opt in COMFY_KINDS"
                   :key="opt.value"
@@ -1027,17 +1031,17 @@ function applyAssist() {
               </div>
             </div>
             <div class="grp-row">
-              <span class="grp-label">渠道</span>
+              <span class="grp-label">Connection</span>
               <BbiSelect
                 class="grp-ctl-w"
                 v-model="planServerId"
                 :options="serverOptions"
-                aria-label="方案使用的渠道"
+                aria-label="Connection for this workflow"
               />
             </div>
             <div class="grp-row">
               <span class="grp-label">
-                提示词
+                Prompt set
                 <small class="grp-sub">{{ planPromptSetHint }}</small>
               </span>
               <span class="grp-ctl">
@@ -1045,13 +1049,13 @@ function applyAssist() {
                   class="grp-ctl-w is-short"
                   v-model="planPromptSetId"
                   :options="promptOptions"
-                  aria-label="方案使用的提示词"
+                  aria-label="Attached prompt set"
                 />
                 <button
                   class="icon-btn"
                   type="button"
-                  title="查看 / 编辑这套提示词"
-                  aria-label="查看或编辑方案使用的提示词"
+                  title="View / Edit prompt set"
+                  aria-label="View or edit prompt set"
                   @click="openPlanPromptSet"
                 >
                   <Icon name="text" :size="14" />
@@ -1060,33 +1064,33 @@ function applyAssist() {
             </div>
           </div>
           <p v-if="isComic" class="grp-foot">
-            漫画挑出整楼的关键情节画成几页,页数和分格由 AI 按内容定。
+            The planner selects key moments and chooses the page count and panel layout.
           </p>
         </section>
 
         <section class="grp-sec">
-          <div class="grp-cap">画面</div>
+          <div class="grp-cap">Composition</div>
           <div class="grp">
             <!-- 漫画为多格叙事,不适用单图出场角色策略 -->
             <div v-if="!isComic" class="grp-row">
               <span class="grp-label">
-                出场角色
+                Cast
                 <small class="grp-sub">{{ planCastModeDesc }}</small>
               </span>
               <BbiSelect
                 class="grp-ctl-w"
                 v-model="planCastMode"
                 :options="castModeOptions"
-                aria-label="出场角色策略"
+                aria-label="Cast selection"
               />
             </div>
             <div class="grp-row">
-              <span class="grp-label">画幅方向</span>
+              <span class="grp-label">Orientation</span>
               <div
                 class="bbi-segmented seg-sm"
                 role="radiogroup"
-                aria-label="画幅方向"
-                title="正文里已记下的方向不会被改写,改回「自动」即恢复"
+                aria-label="Orientation"
+                title="Saved orientations stay intact, switch back to Automatic to restore them"
               >
                 <button
                   v-for="opt in ORIENTATION_LOCKS"
@@ -1103,7 +1107,7 @@ function applyAssist() {
               </div>
             </div>
             <label class="grp-row">
-              <span class="grp-label">竖屏尺寸</span>
+              <span class="grp-label">Portrait size</span>
               <input
                 class="bbi-input grp-short"
                 type="text"
@@ -1114,7 +1118,7 @@ function applyAssist() {
               />
             </label>
             <label class="grp-row">
-              <span class="grp-label">横屏尺寸</span>
+              <span class="grp-label">Landscape size</span>
               <input
                 class="bbi-input grp-short"
                 type="text"
@@ -1124,31 +1128,24 @@ function applyAssist() {
                 spellcheck="false"
               />
             </label>
-            <!-- 漫画不生成自然语言(autoTagProfile 同步强制关),开关藏起来而非禁用:禁用会让人以为还能打开 -->
-            <label v-if="!isComic" class="grp-row is-clickable">
-              <span class="grp-label">
-                生成自然语言
-                <small class="grp-sub">{{ nlHint }}</small>
-              </span>
-              <input v-model="plan.naturalLanguage" type="checkbox" class="bbi-checkbox" />
-            </label>
+            <div v-if="!isComic" class="grp-row">Choose output formats in Generation settings ⚙ on the main panel.</div>
           </div>
-          <p class="grp-foot">「自动」由 AI 按画面定横竖;锁定后这套方案每张都按该方向出,AI 也按此构图。</p>
+          <p class="grp-foot">Automatic lets the AI choose orientation per scene; a lock sets the composition for every image.</p>
           <datalist id="comfy-portrait-presets">
-            <option value="832×1216">竖版</option>
-            <option value="1024×1536">大竖版</option>
-            <option value="1024×1024">方图</option>
+            <option value="832×1216">Portrait</option>
+            <option value="1024×1536">Large portrait</option>
+            <option value="1024×1024">Square</option>
           </datalist>
           <datalist id="comfy-landscape-presets">
-            <option value="1216×832">横版</option>
-            <option value="1536×1024">大横版</option>
-            <option value="1024×1024">方图</option>
+            <option value="1216×832">Landscape</option>
+            <option value="1536×1024">Large landscape</option>
+            <option value="1024×1024">Square</option>
           </datalist>
         </section>
 
         <section class="grp-sec">
           <div class="grp-cap">
-            工作流
+            Workflow
             <span class="grp-cap-tools">
               <span
                 class="bbi-prompt-state state-pill"
@@ -1157,7 +1154,7 @@ function applyAssist() {
               >
                 {{ modeState.text }}
               </span>
-              <div class="bbi-segmented seg-sm" role="radiogroup" aria-label="配置方式">
+              <div class="bbi-segmented seg-sm" role="radiogroup" aria-label="Configuration">
                 <button
                   v-for="opt in modeOptions"
                   :key="opt.value"
@@ -1177,29 +1174,29 @@ function applyAssist() {
           <!-- 简易:选模型填参数,JSON 由插件按模板组装 -->
           <div v-if="plan.mode === 'simple'" class="grp">
             <div class="grp-row">
-              <span class="grp-label">架构</span>
+              <span class="grp-label">Architecture</span>
               <BbiSelect
                 class="grp-ctl-w"
                 :model-value="plan.simple.template"
                 :options="templateOptions"
-                aria-label="模型架构"
+                aria-label="Model architecture"
                 @update:model-value="onTemplateChange"
               />
             </div>
             <div class="grp-row">
-              <span class="grp-label">模型</span>
+              <span class="grp-label">Model</span>
               <BbiCombo
                 class="grp-ctl-w"
                 v-model="plan.simple.model"
                 :options="modelOptions"
-                placeholder="safetensors / gguf 文件名"
-                aria-label="模型文件"
+                placeholder="safetensors / gguf file name"
+                aria-label="Model file"
               />
             </div>
             <label v-if="meta.modelKind === 'unet'" class="grp-row is-clickable">
               <span class="grp-label">
-                GGUF 格式
-                <small class="grp-sub">用 UnetLoaderGGUF 加载;从列表选择会自动识别</small>
+                GGUF format
+                <small class="grp-sub">Use UnetLoaderGGUF to load; detected from the selected file</small>
               </span>
               <input v-model="plan.simple.gguf" type="checkbox" class="bbi-checkbox" />
             </label>
@@ -1210,7 +1207,7 @@ function applyAssist() {
                 v-model="plan.simple.vae"
                 :options="vaeOptions"
                 :placeholder="meta.vaePlaceholder"
-                aria-label="VAE 文件"
+                aria-label="VAE file"
               />
             </div>
             <div v-for="clip in meta.clips" :key="clip.key" class="grp-row">
@@ -1219,7 +1216,7 @@ function applyAssist() {
                 class="grp-ctl-w"
                 v-model="plan.simple[clip.key]"
                 :options="clipOptions"
-                placeholder="clip 文件名"
+                placeholder="CLIP file name"
                 :aria-label="clip.label"
               />
             </div>
@@ -1227,7 +1224,7 @@ function applyAssist() {
               <span class="grp-note" :class="{ 'is-error': !!fetchError }">{{ fetchStatus }}</span>
               <button class="quiet-btn" type="button" :disabled="fetching" @click="onFetchModels()">
                 <Icon name="refresh" :size="13" />
-                {{ fetching ? '拉取中…' : lists ? '刷新模型列表' : '拉取模型列表' }}
+                {{ fetching ? 'Loading…' : lists ? 'Refresh model lists' : 'Load model lists' }}
               </button>
             </div>
           </div>
@@ -1236,7 +1233,7 @@ function applyAssist() {
           <template v-else>
             <div class="grp">
               <div class="grp-row is-stack">
-                <span class="grp-note">在 ComfyUI 里用「Save (API Format)」导出,整段粘贴进来</span>
+                <span class="grp-note">In ComfyUI choose Save (API Format), then paste the full export here.</span>
                 <BbiTextarea
                   v-model="plan.workflow"
                   class="grp-textarea"
@@ -1248,8 +1245,8 @@ function applyAssist() {
               </div>
               <div class="grp-row">
                 <span class="grp-label">
-                  自动填占位符
-                  <small class="grp-sub">AI 认出提示词、种子、尺寸等节点;节点与模型名会发给设置页「生成 tag 使用」的 API</small>
+                  Map placeholders
+                  <small class="grp-sub">AI locates prompts, seed and size nodes; node and model names go to the tag generation API</small>
                 </span>
                 <button
                   class="bbi-btn bbi-btn-sm bbi-btn-primary"
@@ -1258,11 +1255,11 @@ function applyAssist() {
                   @click="onAutoConfigure"
                 >
                   <Icon name="sparkles" :size="12" />
-                  {{ configuring ? '分析中…' : 'AI 配置' }}
+                  {{ configuring ? 'Analyzing…' : 'AI setup' }}
                 </button>
               </div>
             </div>
-            <p class="grp-foot">可用占位符:%prompt% %negative_prompt% %seed% %nl% %width% %height%</p>
+            <p class="grp-foot">Available placeholders · %prompt% %negative_prompt% %seed% %nl% %width% %height%</p>
           </template>
         </section>
 
@@ -1271,9 +1268,9 @@ function applyAssist() {
             <div class="grp-cap">
               LoRA
               <span class="grp-cap-tools">
-                <button class="quiet-btn" type="button" title="添加 LoRA(可多个串联)" @click="addLora">
+                <button class="quiet-btn" type="button" title="Add LoRA(supports chaining)" @click="addLora">
                   <Icon name="plus" :size="13" />
-                  添加
+                  Add
                 </button>
               </span>
             </div>
@@ -1283,8 +1280,8 @@ function applyAssist() {
                   class="lora-name"
                   v-model="lora.name"
                   :options="loraOptions"
-                  placeholder="lora 文件名"
-                  aria-label="LoRA 文件"
+                  placeholder="LoRA file name"
+                  aria-label="LoRA file"
                 />
                 <span class="grp-ctl">
                   <input
@@ -1294,14 +1291,14 @@ function applyAssist() {
                     min="0"
                     max="2"
                     step="0.05"
-                    title="强度"
-                    aria-label="LoRA 强度"
+                    title="Strength"
+                    aria-label="LoRA strength"
                   />
                   <button
                     class="icon-btn is-danger"
                     type="button"
-                    title="删除此 LoRA"
-                    aria-label="删除此 LoRA"
+                    title="Delete this LoRA"
+                    aria-label="Delete this LoRA"
                     @click="removeLora(index)"
                   >
                     <Icon name="trash" :size="14" />
@@ -1309,17 +1306,17 @@ function applyAssist() {
                 </span>
               </div>
               <div v-if="!plan.simple.loras.length" class="grp-row">
-                <span class="grp-note">还没有 LoRA</span>
+                <span class="grp-note">No LoRA</span>
               </div>
             </div>
-            <p class="grp-foot">可串联多个;LoRA 的触发词要自己写进固定正面或 tag 里。</p>
+            <p class="grp-foot">Loaders can be chained. Add LoRA triggers in the positive prompt or tags.</p>
           </section>
 
           <section class="grp-sec">
-            <div class="grp-cap">采样</div>
+            <div class="grp-cap">Sampling</div>
             <div class="grp">
               <label class="grp-row">
-                <span class="grp-label">步数</span>
+                <span class="grp-label">Steps</span>
                 <input class="bbi-input grp-short" type="number" v-model.number="plan.simple.steps" min="1" max="150" />
               </label>
               <label v-if="plan.simple.template !== 'flux'" class="grp-row">
@@ -1336,7 +1333,7 @@ function applyAssist() {
               <label v-if="plan.simple.template === 'flux'" class="grp-row">
                 <span class="grp-label">
                   Guidance
-                  <small class="grp-sub">FluxGuidance 强度;1 = 不加该节点</small>
+                  <small class="grp-sub">FluxGuidance strength;1 = skip this node</small>
                 </span>
                 <input
                   class="bbi-input grp-short"
@@ -1350,7 +1347,7 @@ function applyAssist() {
               <label v-if="plan.simple.template === 'anima'" class="grp-row">
                 <span class="grp-label">
                   Shift
-                  <small class="grp-sub">ModelSamplingAuraFlow 的 shift</small>
+                  <small class="grp-sub">ModelSamplingAuraFlow shift</small>
                 </span>
                 <input
                   class="bbi-input grp-short"
@@ -1362,37 +1359,37 @@ function applyAssist() {
                 />
               </label>
               <div class="grp-row">
-                <span class="grp-label">采样器</span>
+                <span class="grp-label">Sampler</span>
                 <BbiCombo
                   class="grp-ctl-w"
                   v-model="plan.simple.sampler"
                   :options="samplerOptions"
                   placeholder="euler"
-                  aria-label="采样器"
+                  aria-label="Sampler"
                 />
               </div>
               <div class="grp-row">
-                <span class="grp-label">调度器</span>
+                <span class="grp-label">Scheduler</span>
                 <BbiCombo
                   class="grp-ctl-w"
                   v-model="plan.simple.scheduler"
                   :options="schedulerOptions"
                   placeholder="normal"
-                  aria-label="调度器"
+                  aria-label="Scheduler"
                 />
               </div>
             </div>
           </section>
 
           <section class="grp-sec">
-            <div class="grp-cap">固定提示词</div>
+            <div class="grp-cap">Fixed prompts</div>
             <div class="grp">
               <div class="grp-row is-stack">
-                <span class="grp-note">正面:质量词 / 风格词等,拼在 AI 写的内容之前</span>
+                <span class="grp-note">Quality and style tags go before the generated text.</span>
                 <BbiTextarea v-model="plan.simple.positive" class="grp-textarea" :rows="2" :max-rows="6" />
               </div>
               <div v-if="meta.supportsNegative" class="grp-row is-stack">
-                <span class="grp-note">负面:通用负面词;AI 写的动态负面接在后面</span>
+                <span class="grp-note">Global exclusions go before scene-specific exclusions.</span>
                 <BbiTextarea v-model="plan.simple.negative" class="grp-textarea" :rows="2" :max-rows="6" />
               </div>
             </div>
@@ -1400,10 +1397,10 @@ function applyAssist() {
         </template>
 
         <footer class="bbi-modal-foot">
-          <span v-if="plan.id === active.id" class="plan-current"><Icon name="check" :size="13" /> 当前方案</span>
-          <button v-else class="bbi-btn" type="button" @click="switchTo(plan)">设为当前方案</button>
+          <span v-if="plan.id === active.id" class="plan-current"><Icon name="check" :size="13" /> Active workflow</span>
+          <button v-else class="bbi-btn" type="button" @click="switchTo(plan)">Use this workflow</button>
           <span class="bbi-modal-foot-spacer"></span>
-          <button class="bbi-btn bbi-btn-primary" type="button" @click="closePlan">完成</button>
+          <button class="bbi-btn bbi-btn-primary" type="button" @click="closePlan">Done</button>
         </footer>
       </div>
     </ModalMask>
@@ -1416,24 +1413,24 @@ function applyAssist() {
         class="bbi-modal bbi-modal-wide"
         role="dialog"
         aria-modal="true"
-        aria-label="编辑提示词"
+        aria-label="Edit prompt set"
       >
         <header class="bbi-modal-head">
           <span class="bbi-modal-title">
-            {{ editingPrompt.readonly ? '查看' : editingPrompt.isNew ? '新建' : '编辑' }}{{ kindLabel(editingPrompt.kind) }}提示词
+            {{ editingPrompt.readonly ? 'View' : editingPrompt.isNew ? 'New ' : 'Edit ' }}{{ kindLabel(editingPrompt.kind) }} prompt set
           </span>
-          <button class="bbi-icon-mini" type="button" title="关闭" @click="closePromptSet">
+          <button class="bbi-icon-mini" type="button" title="Close" @click="closePromptSet">
             <Icon name="close" />
           </button>
         </header>
 
         <div class="ps-name-row">
-          <span class="bbi-modal-label">名称</span>
+          <span class="bbi-modal-label">Name</span>
           <input
             v-model="promptDraft.name"
             class="bbi-input"
             type="text"
-            placeholder="提示词名称"
+            placeholder="Prompt set name"
             spellcheck="false"
             :readonly="editingPrompt.readonly"
           />
@@ -1441,7 +1438,7 @@ function applyAssist() {
 
         <p class="bbi-modal-label ps-impact">{{ promptImpact }}</p>
 
-        <div class="bbi-segmented ps-tabs" role="tablist" aria-label="提示词分页">
+        <div class="bbi-segmented ps-tabs" role="tablist" aria-label="Prompt tabs">
           <button
             v-for="tab in PROMPT_TABS"
             :key="tab.value"
@@ -1459,7 +1456,7 @@ function applyAssist() {
         <p class="bbi-modal-label">{{ promptTabHint }}</p>
 
         <div v-if="promptMacros.length" class="bbi-macro-bar">
-          <span class="bbi-macro-tip">点击插入宏:</span>
+          <span class="bbi-macro-tip">Insert macro:</span>
           <button
             v-for="mac in promptMacros"
             :key="mac.token"
@@ -1487,21 +1484,21 @@ function applyAssist() {
             <button
               class="bbi-btn bbi-btn-danger"
               type="button"
-              title="只重置当前页签为对应内置原文,另一页不动"
+              title="Reset this tab to its built-in version, keep the other tab"
               @click="resetPromptTab"
             >
               <Icon name="refresh" /> {{ promptResetLabel }}
             </button>
             <span class="bbi-modal-foot-spacer"></span>
-            <button class="bbi-btn" type="button" @click="closePromptSet">取消</button>
-            <button class="bbi-btn bbi-btn-primary" type="button" @click="savePromptSet">完成</button>
+            <button class="bbi-btn" type="button" @click="closePromptSet">Cancel</button>
+            <button class="bbi-btn bbi-btn-primary" type="button" @click="savePromptSet">Done</button>
           </template>
           <template v-else>
             <button class="bbi-btn" type="button" @click="forkBuiltinInEditor">
-              <Icon name="copy" /> 复制为自定义
+              <Icon name="copy" /> Make a custom copy
             </button>
             <span class="bbi-modal-foot-spacer"></span>
-            <button class="bbi-btn bbi-btn-primary" type="button" @click="closePromptSet">关闭</button>
+            <button class="bbi-btn bbi-btn-primary" type="button" @click="closePromptSet">Close</button>
           </template>
         </footer>
       </div>
@@ -1513,16 +1510,16 @@ function applyAssist() {
         class="bbi-modal workflow-assist-modal"
         role="dialog"
         aria-modal="true"
-        aria-label="预览 AI 配置的工作流"
+        aria-label="Preview AI-configured workflow"
       >
         <header class="bbi-modal-head">
-          <span class="bbi-modal-title">预览工作流修改</span>
-          <button class="bbi-icon-mini" type="button" title="关闭" aria-label="关闭" @click="closeAssist">
+          <span class="bbi-modal-title">Preview workflow changes</span>
+          <button class="bbi-icon-mini" type="button" title="Close" aria-label="Close" @click="closeAssist">
             <Icon name="close" />
           </button>
         </header>
 
-        <p class="bbi-field-hint">原文与宏由本地重建，AI 只返回节点用途；请检查后再应用。</p>
+        <p class="bbi-field-hint">The original text and macros are rebuilt locally; the AI only returns what each node does. Check before applying.</p>
         <div class="workflow-change-list">
           <div
             v-for="change in assistResult.changes"
@@ -1537,18 +1534,18 @@ function applyAssist() {
         <BbiTextarea v-model="assistDraft" :rows="10" :max-rows="24" mono />
 
         <p v-if="assistResult.nlMode !== 'none'" class="workflow-detection">
-          自然语言：{{ assistResult.nlMode === 'combined' ? '与正向 tag 共用输入' : '使用独立输入' }}
+          Natural language:{{ assistResult.nlMode === 'combined' ? 'Shares the input with positive tags' : 'Uses its own input' }}
         </p>
         <p v-if="assistResult.hasNegative" class="workflow-detection">
-          已配置动态负面词；生成 tag 时会按画面输出补充负面 tag。
+          Dynamic negative words are set up; when generating tags, the AI also writes extra negative tags per image.
         </p>
 
         <footer class="bbi-modal-foot">
           <span class="bbi-modal-foot-spacer"></span>
-          <button class="bbi-btn" type="button" @click="closeAssist">取消</button>
+          <button class="bbi-btn" type="button" @click="closeAssist">Cancel</button>
           <button class="bbi-btn bbi-btn-primary" type="button" @click="applyAssist">
             <Icon name="check" />
-            应用工作流
+            Apply workflow
           </button>
         </footer>
       </div>
@@ -1826,6 +1823,7 @@ function applyAssist() {
   font-weight: 600;
   line-height: 1.7;
 }
+.kind-tag.is-realistic,
 .kind-tag.is-illustration {
   color: var(--bbi-accent);
   background: var(--bbi-accent-soft);

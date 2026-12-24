@@ -30,6 +30,8 @@ export interface ComfyImageResult {
 const SUPPORTED_PLACEHOLDERS = new Set(['prompt', 'negative_prompt', 'seed', 'nl', 'width', 'height']);
 const PLACEHOLDER_PATTERN = /%([a-z][a-z0-9_]*)%/g;
 const SERVER_BASE = '/api/sd/comfy';
+const READ_RETRY_DELAYS_MS = [750, 1500, 3000];
+const TRANSIENT_READ_STATUSES = new Set([408, 425, 429, 500, 502, 503, 504]);
 const POLL_INTERVAL_MS = 500;
 const POLL_TIMEOUT_MS = 10 * 60 * 1000;
 
@@ -54,7 +56,7 @@ function isObject(value: unknown): value is JsonObject {
 
 /** 解析并做最低限度的 API 工作流结构校验。 */
 export function parseWorkflowTemplate(template: string): ComfyWorkflow {
-  if (!template.trim()) throw new ComfyUIError('请先粘贴 ComfyUI API 格式工作流');
+  if (!template.trim()) throw new ComfyUIError('Paste a ComfyUI API-format workflow first');
 
   let parsed: unknown;
   try {
@@ -63,20 +65,20 @@ export function parseWorkflowTemplate(template: string): ComfyWorkflow {
     const detail = error instanceof Error ? error.message : String(error);
     // 常见笔误：占位符写成了裸值（seed: %seed%），JSON 里必须是字符串（"%seed%"）
     const hint = detail.includes('%')
-      ? '；占位符必须写成字符串形式，如 "seed": "%seed%"（带引号）'
+      ? '; placeholders must be written as strings, e.g. "seed": "%seed%" (with quotes)'
       : '';
-    throw new ComfyUIError(`工作流 JSON 格式错误：${detail}${hint}`);
+    throw new ComfyUIError(`Workflow JSON format error: ${detail}${hint}`);
   }
 
   if (!isObject(parsed) || Object.keys(parsed).length === 0) {
-    throw new ComfyUIError('工作流必须是非空的 JSON 对象');
+    throw new ComfyUIError('Workflow must be a non-null JSON object');
   }
 
   const hasApiNode = Object.values(parsed).some(
     node => isObject(node) && typeof node.class_type === 'string' && isObject(node.inputs),
   );
   if (!hasApiNode) {
-    throw new ComfyUIError('未找到 API 格式节点，请在 ComfyUI 中使用「Save (API Format)」导出');
+    throw new ComfyUIError('No API-format nodes found; export with "Save (API Format)" in ComfyUI');
   }
 
   return parsed as ComfyWorkflow;
@@ -131,19 +133,19 @@ export function renderWorkflowTemplate(template: string, values: ComfyTemplateVa
   collectPlaceholders(workflow, found);
 
   const unsupported = [...found].filter(name => !SUPPORTED_PLACEHOLDERS.has(name));
-  if (unsupported.length) throw new ComfyUIError(`工作流含暂不支持的占位符：${unsupported.map(x => `%${x}%`).join('、')}`);
-  if (!found.has('prompt')) throw new ComfyUIError('工作流中缺少 %prompt% 占位符');
+  if (unsupported.length) throw new ComfyUIError(`The workflow contains placeholders that are not supported yet: ${unsupported.map(x => `%${x}%`).join(', ')}`);
+  if (!found.has('prompt') && !found.has('nl')) throw new ComfyUIError('Missing %prompt% or %nl% in workflow');
 
   const needsSize = found.has('width') || found.has('height');
   if (needsSize && !(values.width && values.height)) {
-    throw new ComfyUIError('工作流用到了 %width%/%height%，请先在 ComfyUI 渠道页填写竖屏与横屏尺寸（如 832×1216）');
+    throw new ComfyUIError('The workflow uses %width%/%height%. Fill in the portrait and landscape sizes (e.g. 832×1216) on the ComfyUI channel page first.');
   }
 
   const seed = values.seed ?? randomSeed();
   return replacePlaceholders(workflow, {
-    prompt: values.prompt,
+    prompt: !found.has('nl') && !values.prompt.trim() ? values.nl ?? '' : values.prompt,
     negative_prompt: values.negative_prompt ?? '',
-    nl: values.nl ?? '',
+    nl: !found.has('prompt') && !values.nl?.trim() ? values.prompt : values.nl ?? '',
     width: values.width ?? 0,
     height: values.height ?? 0,
     seed,
@@ -175,7 +177,7 @@ function isNetworkError(error: unknown): boolean {
 
 function requireContext() {
   const context = getContext();
-  if (!context) throw new ComfyUIError('SillyTavern 上下文不可用');
+  if (!context) throw new ComfyUIError('SillyTavern context is not available');
   return context;
 }
 
@@ -185,12 +187,12 @@ export interface ComfyTestResult {
 }
 
 export async function testComfyConnection(conn: ComfyRunConn, signal?: AbortSignal): Promise<ComfyTestResult> {
-  if (!conn.url.trim()) throw new ComfyUIError('请先填写 ComfyUI 服务地址');
+  if (!conn.url.trim()) throw new ComfyUIError('Enter the ComfyUI address first');
 
   // 浏览器直连优先;仅网络级失败(CORS/拒连)才回退 ST 后端转发
   try {
     const response = await fetch(endpoint(conn.url, 'system_stats'), { signal });
-    if (!response.ok) throw await responseError(response, '浏览器连接 ComfyUI 失败');
+    if (!response.ok) throw await responseError(response, 'Browser connection failed ComfyUI');
     return { mode: 'browser' };
   } catch (error) {
     if (!isNetworkError(error)) throw error;
@@ -203,7 +205,7 @@ export async function testComfyConnection(conn: ComfyRunConn, signal?: AbortSign
     body: JSON.stringify({ url: conn.url.trim() }),
     signal,
   });
-  if (!response.ok) throw await responseError(response, 'ST 后端连接 ComfyUI 失败');
+  if (!response.ok) throw await responseError(response, 'ST backend connection ComfyUI failed');
   return { mode: 'server' };
 }
 
@@ -231,15 +233,15 @@ function executionError(item: unknown): string | null {
   if (!isObject(item) || !isObject(item.status)) return null;
   if (item.status.status_str !== 'error') return null;
   const messages = item.status.messages;
-  if (!Array.isArray(messages)) return 'ComfyUI 工作流执行失败';
+  if (!Array.isArray(messages)) return 'ComfyUI Workflow execution failed';
 
   const details = messages
     .filter(message => Array.isArray(message) && message[0] === 'execution_error' && isObject(message[1]))
     .map(message => {
       const data = message[1] as JsonObject;
-      return `${String(data.node_type ?? '节点')} [${String(data.node_id ?? '?')}]：${String(data.exception_message ?? data.exception_type ?? '执行失败')}`;
+      return `${String(data.node_type ?? 'node')} [${String(data.node_id ?? '?')}]: ${String(data.exception_message ?? data.exception_type ?? 'Execution failed')}`;
     });
-  return details.length ? details.join('\n') : 'ComfyUI 工作流执行失败';
+  return details.length ? details.join('\n') : 'ComfyUI Workflow execution failed';
 }
 
 function executionCompleted(item: unknown): boolean {
@@ -249,12 +251,12 @@ function executionCompleted(item: unknown): boolean {
 function abortableDelay(ms: number, signal?: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) {
-      reject(signal.reason ?? new DOMException('已取消', 'AbortError'));
+      reject(signal.reason ?? new DOMException('Cancelled', 'AbortError'));
       return;
     }
     const onAbort = () => {
       clearTimeout(timer);
-      reject(signal?.reason ?? new DOMException('已取消', 'AbortError'));
+      reject(signal?.reason ?? new DOMException('Cancelled', 'AbortError'));
     };
     const timer = setTimeout(() => {
       signal?.removeEventListener('abort', onAbort);
@@ -268,6 +270,59 @@ function fileFormat(filename: string, mime = ''): string {
   const extension = filename.split('.').pop()?.toLowerCase();
   if (extension && /^[a-z0-9]+$/.test(extension)) return extension;
   return mime.split('/').pop()?.toLowerCase() || 'png';
+}
+
+async function retryResultRead<T>(
+  task: string,
+  signal: AbortSignal | undefined,
+  read: () => Promise<T>,
+): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    signal?.throwIfAborted();
+    try {
+      return await read();
+    } catch (error) {
+      const status = error instanceof ComfyUIError ? error.status : undefined;
+      const transient = error instanceof TypeError || error instanceof SyntaxError
+        || (status !== undefined && TRANSIENT_READ_STATUSES.has(status));
+      if (signal?.aborted || !transient) throw error;
+
+      const delay = READ_RETRY_DELAYS_MS[attempt];
+      if (delay === undefined) {
+        const detail = error instanceof Error ? error.message : String(error);
+        throw new ComfyUIError(`Could not retrieve ComfyUI result for ${task}. The render was queued once. ${detail}`, status);
+      }
+      await abortableDelay(delay, signal);
+    }
+  }
+}
+
+async function readImage(
+  conn: ComfyRunConn,
+  file: ComfyOutputFile,
+  task: string,
+  signal?: AbortSignal,
+): Promise<ComfyImageResult> {
+  const query = new URLSearchParams({
+    filename: file.filename,
+    subfolder: file.subfolder ?? '',
+    type: file.type ?? 'output',
+  });
+  const blob = await retryResultRead(task, signal, async () => {
+    const response = await fetch(`${endpoint(conn.url, 'view')}?${query}`, { signal });
+    if (!response.ok) throw await responseError(response, 'Failed to read ComfyUI output image');
+    const image = await response.blob();
+    if (!image.size) throw new TypeError('ComfyUI returned an empty image');
+    return image;
+  });
+  signal?.throwIfAborted();
+  const url = URL.createObjectURL(blob);
+  return {
+    url,
+    filename: file.filename,
+    format: fileFormat(file.filename, blob.type),
+    revoke: () => URL.revokeObjectURL(url),
+  };
 }
 
 async function generateViaServer(
@@ -285,10 +340,10 @@ async function generateViaServer(
     }),
     signal,
   });
-  if (!response.ok) throw await responseError(response, 'ComfyUI 生图失败');
+  if (!response.ok) throw await responseError(response, 'ComfyUI Picture generation failed');
 
   const data = (await response.json()) as { format?: unknown; data?: unknown };
-  if (typeof data.data !== 'string' || !data.data) throw new ComfyUIError('ST 后端未返回图片数据');
+  if (typeof data.data !== 'string' || !data.data) throw new ComfyUIError('The ST backend returned no image data');
   const format = typeof data.format === 'string' && data.format ? data.format.toLowerCase() : 'png';
   return {
     url: `data:image/${format === 'jpg' ? 'jpeg' : format};base64,${data.data}`,
@@ -309,10 +364,10 @@ async function queueDirect(
     body: JSON.stringify({ prompt: workflow }),
     signal,
   });
-  if (!queued.ok) throw await responseError(queued, 'ComfyUI 拒绝了工作流');
+  if (!queued.ok) throw await responseError(queued, 'ComfyUI rejected workflow');
   const queuedData = (await queued.json()) as { prompt_id?: unknown; node_errors?: unknown };
   if (typeof queuedData.prompt_id !== 'string' || !queuedData.prompt_id) {
-    throw new ComfyUIError(`ComfyUI 未返回 prompt_id${queuedData.node_errors ? `：${JSON.stringify(queuedData.node_errors).slice(0, 500)}` : ''}`);
+    throw new ComfyUIError(`ComfyUI did not return prompt_id${queuedData.node_errors ? `: ${JSON.stringify(queuedData.node_errors).slice(0, 500)}` : ''}`);
   }
   return queuedData.prompt_id;
 }
@@ -415,6 +470,7 @@ async function cancelPrompt(conn: ComfyRunConn, promptId: string): Promise<void>
 
 export interface ComfyProgressHooks {
   /** 排队位置变化:0=已在执行,n>0=前面还有 n 个,null=未知。 */
+  onAssembled?(workflow: ComfyWorkflow): void;
   onQueue?(ahead: number | null): void;
 }
 
@@ -435,16 +491,18 @@ async function pollDirectResult(
     // 一旦观察到自己在执行就不再查队列:位置信息已无意义,省掉每轮一次请求
     let watchQueue = !!hooks?.onQueue;
     while (!file) {
-      if (Date.now() - startedAt > POLL_TIMEOUT_MS) throw new ComfyUIError('等待 ComfyUI 结果超时（10 分钟）');
-      const historyResponse = await fetch(endpoint(conn.url, `history/${encodeURIComponent(promptId)}`), { signal });
-      if (!historyResponse.ok) throw await responseError(historyResponse, '读取 ComfyUI 任务状态失败');
-      const history = (await historyResponse.json()) as JsonObject;
+      if (Date.now() - startedAt > POLL_TIMEOUT_MS) throw new ComfyUIError('Timeout waiting for ComfyUI result (10 minutes)');
+      const history = await retryResultRead(`job ${promptId}`, signal, async () => {
+        const response = await fetch(endpoint(conn.url, `history/${encodeURIComponent(promptId)}`), { signal });
+        if (!response.ok) throw await responseError(response, 'Failed to read ComfyUI job status');
+        return (await response.json()) as JsonObject;
+      });
       const item = history[promptId];
       const error = executionError(item);
       if (error) throw new ComfyUIError(error);
       file = findOutputFile(item);
       if (!file && executionCompleted(item)) {
-        throw new ComfyUIError('工作流已执行完成，但没有找到图片输出；请确认工作流包含 SaveImage 或 PreviewImage 节点');
+        throw new ComfyUIError('The workflow ran but produced no image; make sure it has a SaveImage or PreviewImage node');
       }
       if (file) break;
       if (watchQueue) {
@@ -455,34 +513,59 @@ async function pollDirectResult(
       await abortableDelay(POLL_INTERVAL_MS, signal);
     }
 
-    const query = new URLSearchParams({
-      filename: file.filename,
-      subfolder: file.subfolder ?? '',
-      type: file.type ?? 'output',
-    });
-    const imageResponse = await fetch(`${endpoint(conn.url, 'view')}?${query}`, { signal });
-    if (!imageResponse.ok) throw await responseError(imageResponse, '读取 ComfyUI 输出图片失败');
-    const blob = await imageResponse.blob();
-    const url = URL.createObjectURL(blob);
-    return {
-      url,
-      filename: file.filename,
-      format: fileFormat(file.filename, blob.type),
-      revoke: () => URL.revokeObjectURL(url),
-    };
+    return await readImage(conn, file, `job ${promptId}`, signal);
   } finally {
     signal?.removeEventListener('abort', onAbort);
   }
 }
 
-export async function generateComfyImage(
+/** Native proxy recovery requires a transport error that identifies an existing result. */
+async function recoverServerResult(
   conn: ComfyRunConn,
-  values: ComfyTemplateValues,
+  error: unknown,
   signal?: AbortSignal,
   hooks?: ComfyProgressHooks,
 ): Promise<ComfyImageResult> {
-  if (!conn.url.trim()) throw new ComfyUIError('请先填写 ComfyUI 服务地址');
-  if (!values.prompt.trim()) throw new ComfyUIError('正向提示词不能为空');
+  if (!(error instanceof ComfyUIError) || error.status !== 500 || signal?.aborted) throw error;
+  const match = /request to (https?:\/\/\S+) failed\b|error sending request for url \((https?:\/\/[^)\s]+)\)/i.exec(error.message);
+  if (!match) throw error;
+
+  let base: URL;
+  let failed: URL;
+  try {
+    base = new URL(conn.url.trim());
+    failed = new URL(match[1] ?? match[2]);
+  } catch {
+    throw error;
+  }
+  const prefix = `${base.pathname.replace(/\/+$/, '')}/`;
+  if (failed.origin !== base.origin || !failed.pathname.startsWith(prefix) || failed.username || failed.password) {
+    throw error;
+  }
+  const path = failed.pathname.slice(prefix.length);
+  const history = /^history\/([a-zA-Z0-9_-]{1,128})$/.exec(path);
+  if (history) return pollDirectResult(conn, history[1], signal, hooks);
+
+  const filename = failed.searchParams.get('filename');
+  if (path === 'view' && filename) {
+    return readImage(conn, {
+      filename,
+      subfolder: failed.searchParams.get('subfolder') ?? '',
+      type: failed.searchParams.get('type') || 'output',
+    }, `file ${filename}`, signal);
+  }
+  throw error;
+}
+
+/** Shared by request inspection and submission. Comic callers pass their original page payload unchanged. */
+export function assembleComfyWorkflow(conn: ComfyRunConn, input: ComfyTemplateValues): ComfyWorkflow {
+  const f = conn.formats;
+  const values = f ? {
+    ...input,
+    prompt: f.tags || f.hybrid ? input.prompt : '',
+    nl: f.nl || f.json ? input.nl : '',
+  } : input;
+  if (!values.prompt.trim() && !values.nl?.trim()) throw new ComfyUIError('Provide a positive prompt or description');
   // 按方向取渠道配置里的尺寸;解析不出就传空,由 renderWorkflowTemplate 决定是报错还是无视
   // (工作流没用 %width%/%height% 时,尺寸配错了也不该妨碍出图)
   const size = values.width && values.height
@@ -495,7 +578,7 @@ export async function generateComfyImage(
     try {
       workflow = buildSimpleWorkflow(conn.simple, {
         prompt: values.prompt,
-        nl: values.nl,
+        nl: f && values.nl && values.prompt ? [values.prompt, values.nl].join('\n\n') : values.nl,
         negative: values.negative_prompt,
         seed: values.seed ?? randomSeed(),
         width: size?.width ?? 0,
@@ -508,15 +591,32 @@ export async function generateComfyImage(
     workflow = renderWorkflowTemplate(conn.workflow, { ...values, ...size });
   }
 
-  // 通道自动选择:浏览器直连优先;仅当请求根本没送达 ComfyUI(网络级失败)时回退 ST 后端转发。
-  // 回退只发生在「排队」之前——拿到 prompt_id 后任务已入队,轮询阶段的任何失败都不重发,避免重复生图。
-  let queued = false;
+  return workflow;
+}
+
+export async function generateComfyImage(
+  conn: ComfyRunConn,
+  values: ComfyTemplateValues,
+  signal?: AbortSignal,
+  hooks?: ComfyProgressHooks,
+): Promise<ComfyImageResult> {
+  if (!conn.url.trim()) throw new ComfyUIError('Enter the ComfyUI address first');
+  const workflow = assembleComfyWorkflow(conn, values);
+  hooks?.onAssembled?.(workflow);
+  // Probe connectivity before submission. A failed POST can still have queued a render.
+  signal?.throwIfAborted();
   try {
-    const promptId = await queueDirect(conn, workflow, signal);
-    queued = true;
-    return await pollDirectResult(conn, promptId, signal, hooks);
+    await fetch(endpoint(conn.url, 'system_stats'), { signal });
   } catch (error) {
-    if (queued || signal?.aborted || !isNetworkError(error)) throw error;
-    return generateViaServer(conn, workflow, signal);
+    if (signal?.aborted || !isNetworkError(error)) throw error;
+    try {
+      return await generateViaServer(conn, workflow, signal);
+    } catch (serverError) {
+      return recoverServerResult(conn, serverError, signal, hooks);
+    }
   }
+
+  signal?.throwIfAborted();
+  const promptId = await queueDirect(conn, workflow, signal);
+  return pollDirectResult(conn, promptId, signal, hooks);
 }

@@ -1,3 +1,5 @@
+import { bindSingleScene } from '@/backends/singleLayout';
+import { remapPromptMemo } from '@/promptVersions/versions';
 import { requestCompletion, requestViaMainApi, requestViaPreset } from '@/api/client';
 import { readBookMemory } from '@/autoTag/bookMemory';
 import {
@@ -105,7 +107,7 @@ function abort(
   payload: Record<string, unknown> = {},
 ): void {
   diagnostic('runForFloor:skip', { floor, reason, ...payload });
-  if (manual) toastr.warning(hint, '柏宝绘');
+  if (manual) toastr.warning(hint, 'BaiBai Image');
 }
 
 function activeSwipeId(message: STMessage): number | null {
@@ -122,7 +124,20 @@ function textHash(text: string): string {
   return (hash >>> 0).toString(36);
 }
 
+interface SlotRewriteTarget {chatId:string; messageId:number; swipeId:number; seq:number; rawTag:string}
+export interface SlotRewritePreview {
+  content: ReturnType<typeof parseImageTagContent>;
+  rawTag:string;
+  message:STMessage;
+  swipeId:number|null;
+  matchesScene:(text:string)=>boolean;
+}
+export async function previewSlotRewrite(target:SlotRewriteTarget,hint=''):Promise<SlotRewritePreview|null>{
+  const result=await runForFloor(target.messageId,{manual:true, slot:target, preview:target, note:hint});
+  return result ?? null;
+}
 interface RunOptions {
+  preview?:SlotRewriteTarget;
   /** 手动触发(楼层按钮):绕过 autoTag.enabled 与 processed 去重;空结果也给出反馈。 */
   manual?: boolean;
   /** 重新生成:先把已有 tag 从正文剔除再分析/注入;旧图片保留在卡片历史里。 */
@@ -149,24 +164,24 @@ interface RunOptions {
 
 /** 放弃写入的用户可读原因。文本变化已不在其中——那是正常情况,会 rebase 后照常写入。 */
 const ABANDON_REASON: Partial<Record<ApplyMessageResult, string>> = {
-  'chat-changed': '已切换聊天，本次没有写入生图 tag',
-  'floor-changed': '该楼层已被删除或替换，本次没有写入生图 tag',
-  'swipe-changed': '已切换 swipe，本次没有写入生图 tag',
-  'build-failed': '楼层正文已被大幅改写或已存在生图 tag，本次没有写入',
-  unavailable: '当前聊天不可写入，本次没有写入生图 tag',
+  'chat-changed': 'Chat changed. No image tags saved.',
+  'floor-changed': 'The message was deleted or replaced. No image tags saved.',
+  'swipe-changed': 'The active swipe changed. No image tags saved.',
+  'build-failed': 'The message was rewritten or already contains image tags. No changes saved.',
+  unavailable: 'This chat is read-only. No image tags saved.',
 };
 
 /** 重定位结果的一行摘要;全部原位命中时返回空串(无需记日志)。 */
 function describeRebase(report: RebaseReport): string {
   if (!report.remapped && !report.drifted) return '';
-  const parts = [`原位 ${report.anchored}`];
-  if (report.remapped) parts.push(`跟随改写句 ${report.remapped}`);
-  if (report.drifted) parts.push(`顺延到上一段 ${report.drifted}`);
+  const parts = [`unchanged ${report.anchored}`];
+  if (report.remapped) parts.push(`followed edited sentence ${report.remapped}`);
+  if (report.drifted) parts.push(`moved to preceding paragraph ${report.drifted}`);
   return parts.join(' · ');
 }
 
 /** 把 AI 报告的 changes 转成当前楼层操作;真正写回在正文 CAS 成功时一次完成。 */
-function planChangeOps(plan: ImagePlan): PositionedCharOp[] {
+export function planChangeOps(plan: ImagePlan): PositionedCharOp[] {
   const ops: PositionedCharOp[] = [];
   for (const change of plan.changes) {
     let op: CharTagAutoOp | null = null;
@@ -223,7 +238,7 @@ function bakeComicAppearance(layout: ComicLayout, entries: CharTagEntry[], unkno
   }
 }
 
-async function runForFloor(floor: number, opts: RunOptions = {}): Promise<void> {
+async function runForFloor(floor: number, opts: RunOptions = {}): Promise<void|SlotRewritePreview> {
   const context = getContext();
   diagnostic('runForFloor:enter', {
     floor,
@@ -237,11 +252,11 @@ async function runForFloor(floor: number, opts: RunOptions = {}): Promise<void> 
     autoTagEnabled: settings.autoTag.enabled,
   });
   if (!context) {
-    abort(floor, 'missing-context', opts.manual, 'SillyTavern 还没就绪，请稍后重试');
+    abort(floor, 'missing-context', opts.manual, 'SillyTavern is not ready yet, please try again later.');
     return;
   }
   if (!settings.enabled) {
-    abort(floor, 'extension-disabled', opts.manual, '柏宝绘已停用，请先在插件设置里开启');
+    abort(floor, 'extension-disabled', opts.manual, 'BaiBai Image has been disabled. Please enable it in the plug-in settings first.');
     return;
   }
   if (!opts.manual && !settings.autoTag.enabled) {
@@ -251,7 +266,7 @@ async function runForFloor(floor: number, opts: RunOptions = {}): Promise<void> 
   // 排除角色闸门(与柏宝书同名单):该角色名所在聊天的自动 tag 全流程停用,
   // 手动按钮也在 actionButton 层撤掉,这里做兜底(手动触发时给反馈)。
   if (isCurrentChatExcluded()) {
-    abort(floor, 'chat-excluded', opts.manual, '该角色已被排除，不生成生图 tag');
+    abort(floor, 'chat-excluded', opts.manual, 'Image planning is disabled for this character.');
     return;
   }
   const message = context.chat[floor];
@@ -265,7 +280,7 @@ async function runForFloor(floor: number, opts: RunOptions = {}): Promise<void> 
     : null;
   // 与楼层按钮同一个谓词(st/context.ts):被 /hide 隐藏的普通楼算剧情楼,照样能跑
   if (!isAiStoryMessage(message)) {
-    abort(floor, 'not-ai-story-message', opts.manual, '这一楼不是可插图的剧情楼层（用户楼 / ST 系统楼）', {
+    abort(floor, 'not-ai-story-message', opts.manual, 'Choose an assistant story message to illustrate.', {
       message: messageDiagnostic,
     });
     return;
@@ -280,7 +295,7 @@ async function runForFloor(floor: number, opts: RunOptions = {}): Promise<void> 
       floor,
       'slot-missing',
       true,
-      `第 ${slot.seq + 1} 张图片的提示词已不存在（可能已换 swipe 或被编辑），本次没有重写`,
+      `No. ${slot.seq + 1}  no longer exists. The message or swipe may have changed.`,
     );
     return;
   }
@@ -291,13 +306,13 @@ async function runForFloor(floor: number, opts: RunOptions = {}): Promise<void> 
     slotRawTag !== undefined &&
     (autoTagProfile().comic || imageTagKind(parseImageTagContent(slotRawTag)) === 'comic')
   ) {
-    abort(floor, 'slot-comic', true, '漫画只支持整楼重新生成，不能单独重写某一页');
+    abort(floor, 'slot-comic', true, 'Regenerate the whole comic message to revise a page.');
     return;
   }
   const focus = opts.focus;
   // 选段的行号是对着弹窗打开那一刻的正文算的;正文变过就不可信了,让用户重选,不猜
   if (focus?.snapshot !== undefined && focus.snapshot !== rawSource) {
-    abort(floor, 'focus-stale', true, '选段之后本楼正文有变动，请重新打开选段窗口再选');
+    abort(floor, 'focus-stale', true, 'The message changed. Reopen passage selection.');
     return;
   }
   // 探测口径与按钮层同源(imageTagRegex.hasImageTagTrace):两侧漂移过一次——
@@ -308,9 +323,9 @@ async function runForFloor(floor: number, opts: RunOptions = {}): Promise<void> 
       floor,
       'already-has-image-tag',
       opts.manual,
-      '本楼已有生图 tag，没有确认重新生成，本次未改动',
+      'This message already has image tags. Regeneration was not confirmed.',
     );
-    if (!opts.manual) console.debug(`[柏宝绘] 第 ${floor} 楼已经含有 bbi_image tag，跳过自动分析`);
+    if (!opts.manual) console.debug(`[BaiBai Image] Message ${floor}  already has an image tag. Skipping automatic analysis.`);
     return;
   }
   // replace / slot:分析都基于剔除旧 tag 后的正文。写回时 replace 让旧 tag 随之消失,
@@ -318,7 +333,7 @@ async function runForFloor(floor: number, opts: RunOptions = {}): Promise<void> 
   // focus 不剔除:旧 tag 在段落口径里整块遮掉(focusStripTags),sourceLine 仍是原文物理行。
   const source = opts.replace || slot ? stripImageTags(rawSource) : rawSource;
   if (!source.trim()) {
-    abort(floor, 'empty-source', opts.manual, '本楼正文是空的（或只剩生图 tag），没有可分析的内容');
+    abort(floor, 'empty-source', opts.manual, 'No story text remains after removing image tags.');
     return;
   }
   const targetStripTags = focus
@@ -330,7 +345,7 @@ async function runForFloor(floor: number, opts: RunOptions = {}): Promise<void> 
       floor,
       'no-target-segments',
       opts.manual,
-      '本楼正文清洗后没剩下叙事内容（可能被「剔除标签」名单或思维链/注释规则全删了），没有可分析的段落',
+      'There is no narrative content left after cleaning the main text of this article (it may have been completely deleted by the "elimination tag" list or thought chain/annotation rules), and there are no paragraphs that can be analyzed.',
       { sourceLength: source.length },
     );
     return;
@@ -343,17 +358,18 @@ async function runForFloor(floor: number, opts: RunOptions = {}): Promise<void> 
       floor,
       'focus-invalid',
       true,
-      focusGroups ? '没有选中任何段落' : '选中的段落在本楼正文里已找不到，请重新打开选段窗口再选',
+      focusGroups ? 'No paragraphs selected.' : 'Reopen passage selection. The selected text has changed.',
     );
     return;
   }
 
   const chatId = context.getCurrentChatId?.() ?? '';
   if (!chatId) {
-    abort(floor, 'missing-chat-id', opts.manual, '当前没有打开的聊天，本次没有生成生图 tag');
+    abort(floor, 'missing-chat-id', opts.manual, 'Open a chat before planning images.');
     return;
   }
   const swipeId = activeSwipeId(message);
+  if(opts.preview && (opts.preview.chatId!==chatId || opts.preview.swipeId!==(swipeId??0) || opts.preview.rawTag!==slotRawTag)) return;
   const identity = `${chatId}\u0000${floor}\u0000${swipeId ?? 'none'}\u0000${textHash(source)}`;
   // 手动是显式意图:即使同一正文自动流程已处理过(比如结论是无需插图)也照跑,
   // 但仍写入 processed,防止自动流程随后对同一正文重复请求。
@@ -410,7 +426,7 @@ async function runForFloor(floor: number, opts: RunOptions = {}): Promise<void> 
     // 开跑时快照生成方式与指定预设;已删除的指定预设自动回退独立模式,不让生成卡死。
     const selection = resolveTagGenSelection();
     if (selection.removedPreset) {
-      toastr.warning(`指定预设「${selection.removedPreset}」已不存在，已切换为独立组装模式`, '柏宝绘');
+      toastr.warning(`Preset “${selection.removedPreset}” no longer exists. Using independent assembly.`, 'BaiBai Image');
     }
     const tagGenMode = selection.mode;
     const usePreset = tagGenMode !== 'independent';
@@ -423,7 +439,7 @@ async function runForFloor(floor: number, opts: RunOptions = {}): Promise<void> 
       preparedTarget,
       anchors.text,
       slot
-        ? buildSlotTaskNote(rawSource, slot.seq)
+        ? buildSlotTaskNote(rawSource, slot.seq) + (opts.note?.trim() ? '\nCorrection to the selected image: ' + opts.note.trim() : '')
         : focusGroups
           ? buildFocusTaskNote(focusGroups, profile.comic)
           : buildWholeTaskNote(opts.note ?? '', profile.comic),
@@ -461,6 +477,7 @@ async function runForFloor(floor: number, opts: RunOptions = {}): Promise<void> 
                 preparedTarget.segments,
                 focusGroups ? 0 : promptOptions.minImages,
                 focusGroups ? Number.MAX_SAFE_INTEGER : promptOptions.maxImages,
+                profile.formats,
               );
           if (focusGroups) {
             candidate.images = assignFocusImages(candidate.images, focusGroups, profile.comic);
@@ -473,18 +490,18 @@ async function runForFloor(floor: number, opts: RunOptions = {}): Promise<void> 
             profile.nl &&
             candidate.changes.some(change => change.field === 'new' && !change.nl?.trim())
           ) {
-            throw new Error('NAI 4.5/V5 建档必须附带 nl 外貌描述');
+            throw new Error('NAI 4.5/V5 requires an nl appearance description for new profiles.');
           }
           parsed.plan = candidate;
         };
         // 有重试时给 source 带上第几次,历史里两条记录一眼看出是重试关系
         const source = slot
-          ? `重写提示词(第 ${floor} 楼 · 第 ${slot.seq + 1} 张${retries > 0 ? ` · 第 ${attempt + 1} 次` : ''})`
+          ? `Rewrite (message  ${floor}  · image  ${slot.seq + 1}${retries > 0 ? `  · attempt  ${attempt + 1}` : ''})`
           : focusGroups
-            ? `选段 tag(第 ${floor} 楼 · ${focusGroups.length} 组${retries > 0 ? ` · 第 ${attempt + 1} 次` : ''})`
+            ? `Selection (message  ${floor}  ·  ${focusGroups.length}  groups${retries > 0 ? `  · attempt  ${attempt + 1}` : ''})`
           : retries > 0
-            ? `自动 tag(第 ${floor} 楼 · 第 ${attempt + 1} 次)`
-            : `自动 tag(第 ${floor} 楼)`;
+            ? `Auto-tag (message  ${floor}  · image  ${attempt + 1})`
+            : `Auto-tag (message  ${floor} )`;
         if (usePreset) {
           await requestViaPreset(messages, {
             signal: controller.signal,
@@ -518,15 +535,15 @@ async function runForFloor(floor: number, opts: RunOptions = {}): Promise<void> 
           return;
         }
         lastError = error instanceof Error ? error.message : String(error);
-        console.warn(`[柏宝绘] 第 ${floor} 楼第 ${attempt + 1}/${retries + 1} 次生成 tag 失败`, error);
+        console.warn(`[BaiBai Image] Message ${floor}  attempt  ${attempt + 1}/${retries + 1}  failed to plan images`, error);
       }
     }
     if (!plan) {
       // 重试耗尽:允许同一正文在后续重新渲染后再试
       processed.delete(identity);
       toastr.error(
-        `${lastError}${retries > 0 ? `(已自动重试 ${retries} 次)` : ''}`,
-        '柏宝绘自动 tag 失败',
+        `${lastError}${retries > 0 ? ` (retries:  ${retries})` : ''}`,
+        'BaiBai Image automatic tag failed',
       );
       return;
     }
@@ -561,6 +578,11 @@ async function runForFloor(floor: number, opts: RunOptions = {}): Promise<void> 
         );
         continue;
       }
+      if(profile.formats?.json){
+        const bound=bindSingleScene(image.nl, entriesAtPosition(anchors.entries,effectiveOps,image.sourceLine,lockedNames),unknownNames,!!profile.formats.hybrid);
+        image.nl=bound.nl;
+        if(bound.tags) image.tag=[image.tag,bound.tags].filter(Boolean).join(', ');
+      }
       const tagRes = applyPositionedCharRefs(
         image.tag,
         anchors.entries,
@@ -570,7 +592,7 @@ async function runForFloor(floor: number, opts: RunOptions = {}): Promise<void> 
         lockedNames,
       );
       if (tagRes.text) image.tag = tagRes.text;
-      if (image.nl) {
+      if (image.nl && !profile.formats?.json) {
         const nlRes = applyPositionedCharRefs(
           image.nl,
           anchors.entries,
@@ -612,19 +634,23 @@ async function runForFloor(floor: number, opts: RunOptions = {}): Promise<void> 
       // 模型认为这是角色、却没给它建档 —— 该角色在图里将完全没有外貌。
       // 这是漏建档唯一的确定性信号,藏进控制台等于没有,必须让用户看见。
       const names = [...unknownNames].join('、');
-      console.warn('[柏宝绘] AI 引用了库里没有的角色占位符,已剥除:', names);
-      toastr.warning(`角色「${names}」没有建档，本次画面中缺少其外貌`, '柏宝绘');
+      console.warn('[BaiBai Image] AI references a character placeholder that is not in the library and has been stripped:', names);
+      toastr.warning(`Missing appearance records for ${names}.`, 'BaiBai Image');
     }
 
     // 单槽重写没给出新提示词:保留原提示词与原图,不替换(空 images 不是错误)。
     if (slot && !plan.images.length) {
-      toastr.info('模型没有给出新的提示词，本张保持原样', '柏宝绘');
+      toastr.info('No revised prompt returned. Kept the original image.', 'BaiBai Image');
       return;
     }
     // 没有图片、没有角色变化、也没有旧楼层变化要清理时,保持原来的无写入早退。
+    if(opts.preview) {
+      const {tag,nl,negative,characters,size}=plan.images[0];
+      return {content:{tag,nl,negative,characters,size},rawTag:opts.preview.rawTag,message,swipeId,matchesScene:text=>stripImageTags(text)===source};
+    }
     if (!plan.images.length && !floorOps.length && !previousDelta) {
-      if (opts.manual) toastr.info('模型认为本楼没有值得插图的画面', '柏宝绘');
-      else console.debug(`[柏宝绘] 第 ${floor} 楼无需插图`);
+      if (opts.manual) toastr.info('The planner selected no images for this message.', 'BaiBai Image');
+      else console.debug(`[BaiBai Image] Message ${floor}  needs no illustration`);
       return;
     }
 
@@ -680,7 +706,7 @@ async function runForFloor(floor: number, opts: RunOptions = {}): Promise<void> 
           const shifted = injected.seqMap.some((next, seq) => next !== seq);
           if (shifted && hasActiveGenInSwipe(chatId, floor, markSwipeId)) {
             focusState.failure =
-              '本楼有图片正在生成，插入新 tag 会打乱它们的序号；等这些图出完再选段生成';
+              'Wait for this message’s active images to finish before inserting more.';
             return null;
           }
           rebaseNote = describeRebase(rebased.report);
@@ -718,6 +744,10 @@ async function runForFloor(floor: number, opts: RunOptions = {}): Promise<void> 
               const updates = [charDelta];
               const store = readStore(currentMessage);
               const injection = focusState.injection;
+              if(injection){
+                const memo=remapPromptMemo(currentMessage.extra,markSwipeId,injection.seqMap,injection.newSeqs.length);
+                if(memo) updates.push(memo);
+              }
               if (store && injection) {
                 const next = remapSlotSeqs(store, markSwipeId, injection.seqMap, injection.newSeqs.length);
                 if (next !== store) updates.push({ key: BBI_IMAGE_EXTRA_KEY, value: next });
@@ -728,7 +758,7 @@ async function runForFloor(floor: number, opts: RunOptions = {}): Promise<void> 
     );
     if (result === 'saved') {
       if (slot) {
-        toastr.success(`已重写第 ${slot.seq + 1} 张的提示词，正在按新提示词出图`, '柏宝绘');
+        toastr.success(`Rewrote image ${slot.seq + 1}. Generating from the new prompt.`, 'BaiBai Image');
         return;
       }
       const injection = focusState.injection;
@@ -737,23 +767,23 @@ async function runForFloor(floor: number, opts: RunOptions = {}): Promise<void> 
         remapCollapsedSeqs(`${chatId}|${floor}|${markSwipeId}|`, injection.seqMap, injection.newSeqs.length);
       }
       recomputeCharTags();
-      if (rebaseNote) console.info(`[柏宝绘] 第 ${floor} 楼 tag 位置重定位:${rebaseNote}`);
+      if (rebaseNote) console.info(`[BaiBai Image] Message ${floor}  repositioned image tags: ${rebaseNote}`);
       if (focusGroups) {
         toastr.success(
-          `已为第 ${floor} 楼选中的 ${focusGroups.length} 组段落插入 ${plan.images.length} ${profile.comic ? '页漫画分镜' : '个生图 tag'}`,
-          '柏宝绘',
+          `Message ${floor} , selected  ${focusGroups.length}  groups. Inserted  ${plan.images.length} ${profile.comic ? ' comic pages' : ' image tags'}`,
+          'BaiBai Image',
         );
       } else if (plan.images.length) {
         toastr.success(
           profile.comic
-            ? `已在第 ${floor} 楼插入 ${plan.images.length} 页漫画分镜`
-            : `已在第 ${floor} 楼插入 ${plan.images.length} 个生图 tag`,
-          '柏宝绘',
+            ? `Message ${floor}  received  ${plan.images.length}  comic pages`
+            : `Message ${floor}  received  ${plan.images.length}  image tags`,
+          'BaiBai Image',
         );
       } else if (opts.manual) {
-        toastr.info('模型认为本楼没有值得插图的画面', '柏宝绘');
+        toastr.info('The planner selected no images for this message.', 'BaiBai Image');
       } else {
-        console.debug(`[柏宝绘] 第 ${floor} 楼无需插图`);
+        console.debug(`[BaiBai Image] Message ${floor}  needs no illustration`);
       }
       return;
     }
@@ -763,17 +793,17 @@ async function runForFloor(floor: number, opts: RunOptions = {}): Promise<void> 
       else clearAutoGenerateForFloor(chatId, floor);
     }
     releaseFocusMarks();
-    console.info(`[柏宝绘] 第 ${floor} 楼放弃写入生图 tag：${result}`);
+    console.info(`[BaiBai Image] Message ${floor}  skipped image insertion: ${result}`);
     // 单槽重写的放弃原因与全量不同:正文其它部分改没改不重要,关键是这一条 tag 被改过
     if (slot && result === 'build-failed') {
-      toastr.warning('这张图的提示词在生成期间已被改动，本次没有覆盖它', '柏宝绘');
+      toastr.warning('The prompt changed during generation. Your edit was preserved.', 'BaiBai Image');
     } else if (focusGroups && result === 'build-failed') {
       toastr.warning(
-        focusState.failure || '本楼正文在生成期间被大幅改写，选中的段落已对不上，本次没有写入',
-        '柏宝绘',
+        focusState.failure || 'The text changed too much to match your selection. Nothing was saved.',
+        'BaiBai Image',
       );
     } else {
-      toastr.warning(ABANDON_REASON[result] ?? '本次没有写入生图 tag', '柏宝绘');
+      toastr.warning(ABANDON_REASON[result] ?? 'No image tags saved.', 'BaiBai Image');
     }
   } catch (error) {
     // 请求失败或被切换聊天取消时允许同一正文在后续重新渲染后重试。
@@ -785,8 +815,8 @@ async function runForFloor(floor: number, opts: RunOptions = {}): Promise<void> 
     else clearAutoGenerateForFloor(chatId, floor);
     if (controller.signal.aborted) return;
     const message = error instanceof Error ? error.message : String(error);
-    console.error(`[柏宝绘] 第 ${floor} 楼自动生成 tag 失败`, error);
-    toastr.error(message, '柏宝绘自动 tag 失败');
+    console.error(`[BaiBai Image] Message ${floor}  automatic image planning failed`, error);
+    toastr.error(message, 'BaiBai Image automatic tag failed');
   } finally {
     if (running.get(runKey) === controller) running.delete(runKey);
   }

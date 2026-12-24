@@ -71,7 +71,7 @@ export interface ManagedRegexScript extends Record<string, unknown> {
 export function imageTagSlotScript(): ManagedRegexScript {
   return {
     id: IMAGE_TAG_SLOT_REGEX_ID,
-    scriptName: '柏宝绘 · 生图标签占位',
+    scriptName: 'BaiBai Image · Image tag placeholder',
     findRegex: IMAGE_TAG_FIND_REGEX_LITERAL,
     replaceString: '<div data-bbi-slot=""></div>',
     trimStrings: [],
@@ -90,7 +90,7 @@ export function imageTagSlotScript(): ManagedRegexScript {
 export function imageTagHideScript(): ManagedRegexScript {
   return {
     id: IMAGE_TAG_HIDE_REGEX_ID,
-    scriptName: '柏宝绘 · 隐藏生图标签',
+    scriptName: 'BaiBai Image · Hide image tags',
     findRegex: IMAGE_TAG_FIND_REGEX_LITERAL,
     replaceString: '',
     trimStrings: [],
@@ -314,7 +314,7 @@ export function formatPromptText(
     content.tag,
     content.nl,
     ...content.characters.map(character =>
-      [`角色: ${character.name}`, character.tag, character.nl].filter(Boolean).join('\n'),
+      [`Character: ${character.name}`, character.tag, character.nl].filter(Boolean).join('\n'),
     ),
     content.negative ? `Negative: ${content.negative}` : '',
   ]
@@ -324,11 +324,11 @@ export function formatPromptText(
 
 /** 漫画页的人读形态:整页描述一段,下面每个元素一行(角色带库名,对白只显示台词)。 */
 function formatComicText(layout: ComicLayout | null): string {
-  if (!layout) return '(漫画分镜格式损坏)';
+  if (!layout) return '(Invalid comic layout)';
   const lines = layout.items.map(item => {
-    if (item.label === 'text') return `[对白] ${item.text ?? ''}`;
-    if (item.label === 'object') return `[物体] ${item.caption}`;
-    return item.name ? `[角色] ${item.name}: ${item.caption}` : `[角色] ${item.caption}`;
+    if (item.label === 'text') return `[Dialogue] ${item.text ?? ''}`;
+    if (item.label === 'object') return `[Object] ${item.caption}`;
+    return item.name ? `[Character] ${item.name}: ${item.caption}` : `[Character] ${item.caption}`;
   });
   return [layout.summary, lines.join('\n')].filter(Boolean).join('\n\n');
 }

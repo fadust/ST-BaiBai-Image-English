@@ -29,13 +29,14 @@ import {
   type OrbShape,
   type ThemeName,
 } from '@/state/ui';
+import UpdateStatus from '@/components/UpdateStatus.vue';
 import { checkForUpdate, performUpdate, updateState } from '@/update';
 import { computed, nextTick, onMounted, ref } from 'vue';
 
 const NAV_OPTIONS: { value: NavPosition; label: string }[] = [
-  { value: 'auto', label: '自动' },
-  { value: 'top', label: '顶部' },
-  { value: 'bottom', label: '底部' },
+  { value: 'auto', label: 'Auto' },
+  { value: 'top', label: 'Top' },
+  { value: 'bottom', label: 'Bottom' },
 ];
 
 // 出图后端可选项:与渠道页页签同口径,藏掉未开放的 webui
@@ -90,8 +91,8 @@ const tagGenSel = computed<string>({
   set: v => (settings.assignments.tagGen = v),
 });
 const TAG_GEN_OPTIONS = computed(() => [
-  { value: '', label: '跟随主 API' },
-  ...settings.channels.map(c => ({ value: c.id, label: c.name || '未命名渠道' })),
+  { value: '', label: 'Follow main API' },
+  ...settings.channels.map(c => ({ value: c.id, label: c.name || 'Unnamed channel' })),
 ]);
 const tagGenModeSel = computed<string>({
   get: () => settings.apiPresets.mainApi.mode,
@@ -103,16 +104,16 @@ const tagGenModeSel = computed<string>({
   },
 });
 const TAG_GEN_MODE_OPTIONS = [
-  { value: 'independent', label: '独立组装提示词' },
-  { value: 'current-preset', label: '使用 ST 当前预设' },
-  { value: 'named-preset', label: '使用指定预设' },
+  { value: 'independent', label: 'Independent assembly' },
+  { value: 'current-preset', label: 'Current ST preset' },
+  { value: 'named-preset', label: 'Specific ST preset' },
 ];
 const stPresetNames = ref<string[]>([]);
 function refreshStPresetNames(): void {
   stPresetNames.value = listStPresetNames();
   const selection = resolveTagGenSelection();
   if (selection.removedPreset) {
-    toastr.warning(`指定预设「${selection.removedPreset}」已不存在，已切换为独立组装模式`, '柏宝绘');
+    toastr.warning(`Preset “${selection.removedPreset}” no longer exists. Using independent assembly.`, 'BaiBai Image');
   }
 }
 const tagGenPresetSel = computed<string>({
@@ -121,7 +122,7 @@ const tagGenPresetSel = computed<string>({
 });
 function stPresetOptions(saved: string) {
   const options = [
-    { value: '', label: stPresetNames.value.length ? '请选择 ST 预设' : '未读取到 ST 预设' },
+    { value: '', label: stPresetNames.value.length ? 'Select an ST preset' : 'No ST presets available' },
     ...stPresetNames.value.map(name => ({ value: name, label: name })),
   ];
   // 列表暂时读不到时仍显示已保存值;确认被删除时 resolveTagGenSelection 已回退并清空它。
@@ -158,7 +159,7 @@ const CHANNEL_TAG_GEN_PRESET_OPTIONS = computed(() => stPresetOptions(editingTag
 function cloneChannel(ch: ApiChannel): ApiChannel {
   return JSON.parse(JSON.stringify(ch)) as ApiChannel;
 }
-// 密钥默认隐藏;每次打开/关闭弹窗都复位,避免密钥意外保持明文
+// 密钥Default隐藏;每次打开/关闭弹窗都复位,避免密钥意外保持明文
 const showKey = ref(false);
 
 function normalizeAutoTagNumbers(changed?: 'minImages' | 'maxImages' | Event) {
@@ -175,7 +176,7 @@ function normalizeAutoTagNumbers(changed?: 'minImages' | 'maxImages' | Event) {
 }
 
 /* —— 自定义提示词(UI 照搬柏宝书):列表只读展示,编辑在弹窗里进行。
-   空串 = 回落内置默认;是否已自定义按 trim 非空判定。 —— */
+   空串 = 回落内置Default;是否Custom按 trim 非空判定。 —— */
 interface TagPromptMeta {
   key: keyof AutoTagPrompts;
   label: string;
@@ -189,8 +190,8 @@ interface TagPromptMeta {
 const TAG_PROMPT_METAS: TagPromptMeta[] = [
   {
     key: 'jailbreak',
-    label: '破限词',
-    hint: '仅在独立组装模式下作为置顶 system 附加，降低拒答率；使用 ST 当前预设时由该预设自己的破限生效。留空则用内置默认（与柏宝书同款文本）。',
+    label: 'Breaking word',
+    hint: 'Added as the first system message in independent mode. ST preset modes use their own system instructions. Leave blank for the built-in Core.',
     builtin: DEFAULT_JAILBREAK_PROMPT,
     macros: [],
   },
@@ -201,14 +202,14 @@ const editingTagPrompt = ref<TagPromptMeta | null>(null);
 const tagPromptDraft = ref('');
 const tagPromptArea = ref<InstanceType<typeof BbiTextarea> | null>(null);
 
-// 该条是否已自定义(非空即视为已覆盖内置)
+// 该条是否Custom(非空即视为已覆盖内置)
 function isTagPromptCustom(key: keyof AutoTagPrompts): boolean {
   return settings.autoTag.prompts[key].trim().length > 0;
 }
 
 function openTagPrompt(meta: TagPromptMeta) {
   editingTagPrompt.value = meta;
-  // 已自定义→载入用户内容;未自定义→预填内置模板,方便直接在其上改
+  // Custom→载入用户内容;未自定义→预填内置模板,方便直接在其上改
   tagPromptDraft.value = settings.autoTag.prompts[meta.key].trim() || meta.builtin;
 }
 function closeTagPrompt() {
@@ -218,12 +219,12 @@ function closeTagPrompt() {
 function saveTagPrompt() {
   const meta = editingTagPrompt.value;
   if (!meta) return;
-  // 草稿与内置完全一致→存空串(回落内置),避免把模板冗余存进设置、也便于显示「默认」
+  // 草稿与内置完全一致→存空串(回落内置),避免把模板冗余存进设置、也便于显示「Default」
   const v = tagPromptDraft.value.trim();
   settings.autoTag.prompts[meta.key] = v === meta.builtin.trim() ? '' : tagPromptDraft.value;
   closeTagPrompt();
 }
-// 「恢复默认」:把草稿重置回内置模板(保存后即回落内置)
+// 「恢复Default」:把草稿重置回内置模板(保存后即回落内置)
 function resetTagPromptDraft() {
   if (editingTagPrompt.value) tagPromptDraft.value = editingTagPrompt.value.builtin;
 }
@@ -321,7 +322,7 @@ function removeChannel(id: string) {
 
 const testing = ref<Record<string, string>>({});
 async function doTest(ch: ApiChannel) {
-  testing.value[ch.id] = '测试中…';
+  testing.value[ch.id] = 'Testing…';
   const r = await testChannel(ch);
   testing.value[ch.id] = r.message;
 }
@@ -336,7 +337,7 @@ async function pullModels(ch: ApiChannel) {
     const list = await fetchModels(ch);
     models.value[ch.id] = list;
     if (list.length && !ch.model) ch.model = list[0];
-    if (!list.length) testing.value[ch.id] = '未返回任何模型';
+    if (!list.length) testing.value[ch.id] = 'No models returned';
   } catch (e) {
     testing.value[ch.id] = e instanceof Error ? e.message : String(e);
   } finally {
@@ -522,9 +523,9 @@ async function confirmUpdate() {
   const toastr = (globalThis as Record<string, any>).toastr;
   try {
     await performUpdate();
-    toastr?.success?.('更新成功,正在刷新页面…', '柏宝绘');
+    toastr?.success?.('Update successful, refreshing the page...', 'BaiBai Image');
   } catch (error) {
-    toastr?.error?.(`更新失败:${error instanceof Error ? error.message : String(error)}`, '柏宝绘');
+    toastr?.error?.(`Update failed:${error instanceof Error ? error.message : String(error)}`, 'BaiBai Image');
   }
 }
 </script>
@@ -533,13 +534,13 @@ async function confirmUpdate() {
   <section class="bbi-page">
     <!-- 标题行右端显示版本号;有更新时旁边出现更新按钮。 -->
     <div class="bbi-page-head">
-      <h2 class="bbi-title bbi-title-sub">设置</h2>
+      <h2 class="bbi-title bbi-title-sub">Settings</h2>
       <div class="bbi-ver-row">
         <button
           class="bbi-ver"
           type="button"
           :disabled="updateState.checking"
-          :title="updateState.checking ? '正在检查更新' : '点击检查更新'"
+          :title="updateState.checking ? 'Checking for updates' : 'Check for updates'"
           @click="checkForUpdate(true)"
         >
           v{{ updateState.current || '—' }}
@@ -548,27 +549,28 @@ async function confirmUpdate() {
           v-if="updateState.available"
           class="bbi-btn bbi-btn-primary bbi-btn-sm"
           type="button"
-          :disabled="updateState.updating"
-          :title="`更新到 v${updateState.latest}`"
+          :disabled="updateState.updating || updateState.checking || updateState.installBlocked"
+          :title="`Update to v${updateState.latest}`"
           @click="openUpdateConfirm"
         >
-          {{ updateState.updating ? '更新中…' : '更新' }}
+          {{ updateState.updating ? 'Updating…' : 'Update' }}
         </button>
       </div>
     </div>
+    <UpdateStatus />
     <hr class="bbi-rule" />
 
     <!-- 总开关:整个插件的主控。全页唯一的大号滑动开关,与下方各项的小复选框拉开层级。 -->
     <div class="bbi-master" :class="{ 'is-off': !settings.enabled }">
       <span class="bbi-master-spine" aria-hidden="true"></span>
-      <span class="bbi-master-title">柏宝绘 · 文生图</span>
+      <span class="bbi-master-title">BaiBai Image·Wen Sheng Tu</span>
       <button
         type="button"
         role="switch"
         class="bbi-toggle"
         :class="{ 'is-on': settings.enabled }"
         :aria-checked="settings.enabled"
-        :title="settings.enabled ? '点击停用' : '点击启用'"
+        :title="settings.enabled ? 'Disable' : 'Enable'"
         @click="settings.enabled = !settings.enabled"
       >
         <span class="bbi-toggle-knob"></span>
@@ -577,83 +579,82 @@ async function confirmUpdate() {
 
     <div class="bbi-sections">
       <!-- 基本设置:主题 / 导航 / 入口 / 悬浮球等界面项,置于首位 -->
-      <Collapsible title="基本设置" :open="false">
+      <Collapsible title="Basic settings" :open="false">
         <div class="bbi-select-row">
-          <span class="bbi-field-label">主题</span>
-          <BbiSelect v-model="themeSel" :options="THEMES" aria-label="主题" />
+          <span class="bbi-field-label">Theme</span>
+          <BbiSelect v-model="themeSel" :options="THEMES" aria-label="Theme" />
         </div>
 
         <div class="bbi-select-row">
-          <span class="bbi-field-label">导航位置</span>
-          <BbiSelect v-model="navSel" :options="NAV_OPTIONS" aria-label="导航位置" />
+          <span class="bbi-field-label">Navigation location</span>
+          <BbiSelect v-model="navSel" :options="NAV_OPTIONS" aria-label="Navigation location" />
         </div>
 
         <div class="bbi-select-row">
-          <span class="bbi-field-label">出图后端</span>
-          <BbiSelect v-model="backendSel" :options="BACKEND_OPTIONS" aria-label="出图后端" />
+          <span class="bbi-field-label">Image backend</span>
+          <BbiSelect v-model="backendSel" :options="BACKEND_OPTIONS" aria-label="Image backend" />
         </div>
 
         <label class="bbi-switch-row">
-          <span class="bbi-field-label">新图保存为 JPG</span>
+          <span class="bbi-field-label">Save the new image as JPG</span>
           <input v-model="settings.storage.saveAsJpeg" type="checkbox" class="bbi-checkbox" />
         </label>
         <p class="bbi-field-hint">
-          体积约为 PNG 的一到两成;代价是图片不再内嵌生成参数(提示词与种子仍留在聊天记录里)。
+          About 10–20% of PNG size. Generated files omit embedded parameters. The chat retains prompts and seeds.
         </p>
 
         <label class="bbi-switch-row">
-          <span class="bbi-field-label">楼层图片默认折叠</span>
+          <span class="bbi-field-label">Floor pictures are folded by default</span>
           <input v-model="settings.ui.autoCollapseImages" type="checkbox" class="bbi-checkbox" />
         </label>
         <p class="bbi-field-hint">
-          开启后图片默认收成一条细条,点击才展开,适合在外面玩时防窥。在卡片上手动展开/折叠过的以手动状态为准(刷新页面后重置)。
+          Start with compact image strips. Click to expand. Manual changes last until refresh.
         </p>
 
         <div class="bbi-select-row">
-          <span class="bbi-field-label">楼层图片显示大小</span>
-          <BbiSelect v-model="imageDisplaySel" :options="IMAGE_DISPLAY_OPTIONS" aria-label="楼层图片显示大小" />
+          <span class="bbi-field-label">Chat image size</span>
+          <BbiSelect v-model="imageDisplaySel" :options="IMAGE_DISPLAY_OPTIONS" aria-label="Chat image size" />
         </div>
         <p class="bbi-field-hint">
-          只管图片在聊天里显示多大,主要针对电脑宽屏;不改出图分辨率与横竖,也不改图片文件本身。
-          手机等窄屏本来就由宽度限住,基本不受影响。「铺满楼层宽度」即旧版效果。
+          Adjust image display on wide screens. Files, resolution and orientation stay unchanged. Narrow screens fit the available width.
         </p>
 
         <label class="bbi-switch-row">
-          <span class="bbi-field-label">楼层图片沉浸显示</span>
+          <span class="bbi-field-label">Immersive image display</span>
           <input v-model="settings.ui.immersiveImages" type="checkbox" class="bbi-checkbox" />
         </label>
         <p class="bbi-field-hint">
-          开启后图片上不显示菜单和翻页,点一下图片才出现,点别处收起;出现时再点图片看大图。
+          Tap to reveal controls, tap again to enlarge or tap outside to hide controls.
         </p>
 
         <label class="bbi-switch-row">
-          <span class="bbi-field-label">移动端点当前页导航关窗</span>
+          <span class="bbi-field-label">Tap current page to close on mobile</span>
           <input v-model="ui.navTapClose" type="checkbox" class="bbi-checkbox" />
         </label>
-        <p class="bbi-field-hint">移动端再点一下当前所在页的导航按钮即可关闭整个窗口,省得去够右上角的 ×。怕误触可关。</p>
+        <p class="bbi-field-hint">On mobile, tap the current page’s navigation button again to close the window. Disable this if you close it accidentally.</p>
 
         <label class="bbi-switch-row">
-          <span class="bbi-field-label">在 ST 顶栏显示按钮</span>
+          <span class="bbi-field-label">Display button in ST top bar</span>
           <input v-model="ui.showTopBar" type="checkbox" class="bbi-checkbox" />
         </label>
-        <p class="bbi-field-hint">在酒馆顶部导航栏加一个快速打开柏宝绘的按钮。左下角魔杖入口照旧保留。</p>
+        <p class="bbi-field-hint">Open BaiBai Image from the top bar or the wand menu.</p>
 
         <label class="bbi-switch-row">
-          <span class="bbi-field-label">显示屏幕悬浮球</span>
+          <span class="bbi-field-label">Show floating button</span>
           <input v-model="ui.showOrb" type="checkbox" class="bbi-checkbox" />
         </label>
-        <p class="bbi-field-hint">在屏幕边缘挂一枚可拖动的悬浮球,点击即开柏宝绘。拖到中间可常驻悬浮,拖近左右边缘则吸附贴边。</p>
+        <p class="bbi-field-hint">Drag the button anywhere or snap it to the left or right edge. Tap to open BaiBai Image.</p>
 
         <!-- 悬浮球外观:配置项多,开启后才收进小分组 -->
-        <Collapsible v-if="ui.showOrb" title="悬浮球外观" :open="false">
+        <Collapsible v-if="ui.showOrb" title="Appearance of floating ball" :open="false">
           <div class="bbi-select-row">
-            <span class="bbi-field-label">形状</span>
-            <BbiSelect v-model="orbShapeSel" :options="ORB_SHAPES" aria-label="悬浮球形状" />
+            <span class="bbi-field-label">Shape</span>
+            <BbiSelect v-model="orbShapeSel" :options="ORB_SHAPES" aria-label="suspended ball shape" />
           </div>
 
           <div class="bbi-field">
             <div class="bbi-field-head">
-              <span class="bbi-field-label">大小</span>
+              <span class="bbi-field-label">Size</span>
               <span class="bbi-field-value">{{ ui.orbSize }}px</span>
             </div>
             <input class="bbi-range" type="range" min="32" max="80" step="1" v-model.number="ui.orbSize" />
@@ -661,89 +662,89 @@ async function confirmUpdate() {
 
           <div class="bbi-field">
             <div class="bbi-field-head">
-              <span class="bbi-field-label">静止透明度</span>
+              <span class="bbi-field-label">Idle opacity</span>
               <span class="bbi-field-value">{{ ui.orbOpacity }}%</span>
             </div>
             <input class="bbi-range" type="range" min="20" max="100" step="1" v-model.number="ui.orbOpacity" />
-            <p class="bbi-field-hint">悬浮球静止时的不透明度;唤起 / 拖动时一律全显。</p>
+            <p class="bbi-field-hint">Opacity while idle. The button becomes fully visible during interaction.</p>
           </div>
 
           <div class="bbi-field">
             <div class="bbi-field-head">
-              <span class="bbi-field-label">自定义图标</span>
+              <span class="bbi-field-label">Custom icon</span>
             </div>
-            <input class="bbi-input" type="text" v-model="ui.orbImage" placeholder="ST 服务器图片路径" spellcheck="false" />
-            <p class="bbi-field-hint">留空用默认画笔图标。</p>
+            <input class="bbi-input" type="text" v-model="ui.orbImage" placeholder="ST server image path" spellcheck="false" />
+            <p class="bbi-field-hint">Leave blank to use the default brush icon.</p>
           </div>
         </Collapsible>
       </Collapsible>
 
       <!-- 副 API:生成画图 tag 用的模型渠道(与柏宝书共享渠道列表) -->
-      <Collapsible title="副 API" :open="false">
+      <Collapsible title="Auxiliary API" :open="false">
         <div class="bbi-tag-gen-mode">
           <div class="bbi-assign">
             <div class="bbi-assign-row">
-              <span class="bbi-field-label">生成 tag 使用</span>
-              <BbiSelect v-model="tagGenSel" :options="TAG_GEN_OPTIONS" aria-label="生成 tag 使用的 API 渠道" />
+              <span class="bbi-field-label">Generate tag using</span>
+              <BbiSelect v-model="tagGenSel" :options="TAG_GEN_OPTIONS" aria-label="Generate tag using the API channel" />
             </div>
           </div>
           <!-- 主 API 的提示词方式跟在指派下面;副 API 则在各自编辑窗口独立设置。 -->
           <template v-if="!settings.assignments.tagGen">
             <div class="bbi-assign">
               <div class="bbi-assign-row">
-                <span class="bbi-field-label">提示词方式</span>
-                <BbiSelect v-model="tagGenModeSel" :options="TAG_GEN_MODE_OPTIONS" aria-label="主 API 的 tag 提示词方式" />
+                <span class="bbi-field-label">Prompt assembly</span>
+                <BbiSelect v-model="tagGenModeSel" :options="TAG_GEN_MODE_OPTIONS" aria-label="Main API prompt assembly" />
               </div>
             </div>
             <div v-if="settings.apiPresets.mainApi.mode === 'named-preset'" class="bbi-assign">
               <div class="bbi-assign-row">
-                <span class="bbi-field-label">指定预设</span>
-                <BbiSelect v-model="tagGenPresetSel" :options="TAG_GEN_PRESET_OPTIONS" aria-label="主 API 生成 tag 使用的 ST 预设" />
+                <span class="bbi-field-label">Specific preset</span>
+                <BbiSelect v-model="tagGenPresetSel" :options="TAG_GEN_PRESET_OPTIONS" aria-label="ST preset for the main API" />
               </div>
             </div>
-            <p v-if="settings.apiPresets.mainApi.mode === 'current-preset'" class="bbi-field-hint">使用当前预设进行生成tag</p>
-            <p v-else-if="settings.apiPresets.mainApi.mode === 'named-preset'" class="bbi-field-hint">使用指定预设进行生成tag</p>
-            <p v-else class="bbi-field-hint">由插件独立组装提示词</p>
+            <p v-if="settings.apiPresets.mainApi.mode === 'current-preset'" class="bbi-field-hint">Use current ST preset</p>
+            <p v-else-if="settings.apiPresets.mainApi.mode === 'named-preset'" class="bbi-field-hint">Use selected ST preset</p>
+            <p v-else class="bbi-field-hint">Assemble independently</p>
           </template>
-          <p v-else class="bbi-field-hint">提示词方式在所选渠道的编辑窗口中设置</p>
+          <p v-else class="bbi-field-hint">Configure prompt assembly in the selected channel.</p>
         </div>
 
         <hr class="bbi-rule" />
 
         <!-- 渠道:顶部添加按钮 + 紧凑只读列表(点行进弹窗编辑),不再一长列表平铺 -->
         <div class="bbi-channel-bar">
-          <span class="bbi-field-label">渠道</span>
+          <span class="bbi-field-label">Backend</span>
           <button class="bbi-btn bbi-btn-primary bbi-btn-sm" type="button" @click="addChannel()">
-            <Icon name="plus" /> 添加渠道
+            <Icon name="plus" /> Add channel
           </button>
         </div>
 
         <ul v-if="settings.channels.length" class="bbi-channel-list">
           <li v-for="ch in settings.channels" :key="ch.id" class="bbi-channel-item">
             <button class="bbi-channel-open" type="button" @click="openChannel(ch.id)">
-              <span class="bbi-channel-item-name">{{ ch.name || '未命名渠道' }}</span>
-              <span class="bbi-channel-item-model">{{ ch.model || '未设模型' }}</span>
+              <span class="bbi-channel-item-name">{{ ch.name || 'Unnamed channel' }}</span>
+              <span class="bbi-channel-item-model">{{ ch.model || 'No model selected' }}</span>
             </button>
           </li>
         </ul>
-        <p v-else class="bbi-field-hint">还没有渠道。点「添加渠道」配置生成 tag 要用的 API。</p>
+        <p v-else class="bbi-field-hint">There is no channel yet. Click "Add Channel" to configure API to be used to generate tag.</p>
       </Collapsible>
 
-      <Collapsible title="自动生成 tag" :open="false">
+      <Collapsible title="Automatic image planning" :open="false">
         <label class="bbi-switch-row">
-          <span class="bbi-field-label">自动生成 tag</span>
+          <span class="bbi-field-label">Automatic image planning</span>
           <input v-model="settings.autoTag.enabled" type="checkbox" class="bbi-checkbox" />
         </label>
-        <p class="bbi-field-hint">AI 正文生成后自动判断该楼是否需要插图,需要就写入生图 tag。</p>
+        <p class="bbi-field-hint">After each reply, the planner selects scenes to illustrate and writes their prompts.</p>
 
         <label class="bbi-switch-row">
-          <span class="bbi-field-label">自动生成图片</span>
+          <span class="bbi-field-label">Generate images automatically</span>
           <input v-model="settings.autoTag.autoGenerate" type="checkbox" class="bbi-checkbox" />
         </label>
-        <p class="bbi-field-hint">写入 tag 后立即按当前出图渠道自动出图;关闭则只写 tag,在卡片上手动生成。</p>
+        <p class="bbi-field-hint">Generate images as soon as prompts are ready. Turn this off to review prompts and start generation manually.</p>
 
         <label class="bbi-num-row">
-          <span class="bbi-field-label">携带最近 AI 楼数</span>
+          <span class="bbi-field-label">Carry the latest AI floor number</span>
           <input
             v-model.number="settings.autoTag.contextMessages"
             class="bbi-input bbi-num"
@@ -753,10 +754,10 @@ async function confirmUpdate() {
             @change="normalizeAutoTagNumbers"
           />
         </label>
-        <p class="bbi-field-hint">按 AI 故事楼计数,中间的 user 楼一并携带；两种生成方式共用此范围。</p>
+        <p class="bbi-field-hint">Counts AI story messages and includes intervening user messages in both modes.</p>
 
         <label class="bbi-num-row">
-          <span class="bbi-field-label">单楼最少图片数</span>
+          <span class="bbi-field-label">Minimum number of pictures for a single floor</span>
           <input
             v-model.number="settings.autoTag.minImages"
             class="bbi-input bbi-num"
@@ -769,7 +770,7 @@ async function confirmUpdate() {
         </label>
 
         <label class="bbi-num-row">
-          <span class="bbi-field-label">单楼最多图片数</span>
+          <span class="bbi-field-label">Maximum number of pictures on a single floor</span>
           <input
             v-model.number="settings.autoTag.maxImages"
             class="bbi-input bbi-num"
@@ -779,10 +780,10 @@ async function confirmUpdate() {
             @change="normalizeAutoTagNumbers('maxImages')"
           />
         </label>
-        <p class="bbi-field-hint">最少设为 0 时允许不出图;最多数量始终受插件硬限制。</p>
+        <p class="bbi-field-hint">A minimum of zero lets the planner skip messages without a suitable scene.</p>
 
         <label class="bbi-num-row">
-          <span class="bbi-field-label">失败自动重试次数</span>
+          <span class="bbi-field-label">Number of failed automatic retries</span>
           <input
             v-model.number="settings.autoTag.retryCount"
             class="bbi-input bbi-num"
@@ -793,145 +794,144 @@ async function confirmUpdate() {
             @change="normalizeAutoTagNumbers"
           />
         </label>
-        <p class="bbi-field-hint">副 API 请求失败或返回无法解析时自动重试；0 = 不重试，最多 5 次。</p>
+        <p class="bbi-field-hint">Retry failed or invalid planner responses up to five times. Set to zero to disable retries.</p>
       </Collapsible>
 
       <!-- 排除角色:名单与柏宝书共享(见 state/settings.ts 的共享存储),任一端改动自动同步 -->
-      <Collapsible title="排除角色" :open="false">
-        <p class="bbi-field-hint">名单内角色的聊天里不自动生成生图 tag。名单与柏宝书共享,任一端改动自动同步。</p>
+      <Collapsible title="Excluded characters" :open="false">
+        <p class="bbi-field-hint">Pictures of characters in the list are not automatically generated in the chat tag. The list is shared with BaiBai Book, and changes at either end are automatically synchronized.</p>
         <div class="bbi-channel-bar">
-          <span class="bbi-field-label">已排除 {{ settings.excludes.excludedChars.length }} 个</span>
+          <span class="bbi-field-label">Excluded {{ settings.excludes.excludedChars.length }}</span>
           <button class="bbi-btn bbi-btn-primary bbi-btn-sm" type="button" @click="openExclude">
-            <Icon name="edit" /> 编辑名单
+            <Icon name="edit" /> Edit list
           </button>
         </div>
         <ul v-if="settings.excludes.excludedChars.length" class="bbi-exclude-chips">
           <li v-for="name in settings.excludes.excludedChars" :key="name" class="bbi-exclude-chip">
             <span class="bbi-exclude-chip-name">{{ name }}</span>
-            <button class="bbi-exclude-chip-x" type="button" title="移出名单" @click="toggleExcluded(name)">
+            <button class="bbi-exclude-chip-x" type="button" title="Remove from list" @click="toggleExcluded(name)">
               <Icon name="close" />
             </button>
           </li>
         </ul>
-        <p v-else class="bbi-field-hint">名单为空,所有角色都启用自动 tag。</p>
+        <p v-else class="bbi-field-hint">List is empty, all characters have auto tag enabled.</p>
       </Collapsible>
 
       <!-- 排除世界书内容:与柏宝书同名单共享 -->
-      <Collapsible title="排除世界书内容" :open="false">
+      <Collapsible title="Exclude lorebook content" :open="false">
         <p class="bbi-field-hint">
-          从生成 tag 参考的世界书里剔除对画面无用的条目,省 token 也避免干扰。名单与柏宝书共享；仅影响独立组装模式，当前预设模式由 ST 自己激活世界书。
+          Exclude irrelevant lorebook entries to save tokens and reduce interference. Shared with BaiBai Book. Applies only to independent assembly.
         </p>
 
         <!-- 整本排除:复刻排除角色的搜索+勾选弹窗 -->
         <div class="bbi-channel-bar">
-          <span class="bbi-field-label">整本排除 · 已选 {{ settings.excludes.excludedWorldNames.length }} 本</span>
+          <span class="bbi-field-label">Excluded lorebooks {{ settings.excludes.excludedWorldNames.length }}</span>
           <button class="bbi-btn bbi-btn-primary bbi-btn-sm" type="button" @click="openExcludeWorld">
-            <Icon name="edit" /> 编辑名单
+            <Icon name="edit" /> Edit list
           </button>
         </div>
         <ul v-if="settings.excludes.excludedWorldNames.length" class="bbi-exclude-chips">
           <li v-for="name in settings.excludes.excludedWorldNames" :key="name" class="bbi-exclude-chip">
             <span class="bbi-exclude-chip-name">{{ name }}</span>
-            <button class="bbi-exclude-chip-x" type="button" title="移出名单" @click="toggleWorldExcluded(name)">
+            <button class="bbi-exclude-chip-x" type="button" title="Remove from list" @click="toggleWorldExcluded(name)">
               <Icon name="close" />
             </button>
           </li>
         </ul>
-        <p v-else class="bbi-field-hint">未排除任何世界书；独立组装模式下，全部激活条目都会进 tag 生成参考。</p>
+        <p v-else class="bbi-field-hint">No exclusions. Independent assembly uses all active lorebook entries.</p>
 
         <hr class="bbi-rule" />
 
         <!-- 按条目名过滤:复刻清洗标签的输入框 + chips -->
         <div class="bbi-field-head">
-          <span class="bbi-field-label">按条目名过滤</span>
+          <span class="bbi-field-label">Filter by entry comment</span>
         </div>
         <p class="bbi-field-hint">
-          按条目备注名<strong>包含</strong>匹配(不分大小写),支持正则(如 <code>^规则</code>)。
-          预置的 <code>\[mvu[\s\S]*?\]</code> 用于过滤 MVU 机制条目,不需要可删。
+          Match by entry comment<strong> substring</strong> (case insensitive). Regex supported, e.g.  <code>^Rules</code>). The default  <code>\[mvu[\s\S]*?\]</code>  filters MVU entries. Remove it if unnecessary.
         </p>
         <div class="bbi-striptag-bar">
           <input
             v-model="wiPatternDraft"
             class="bbi-input"
             type="text"
-            placeholder="条目名或正则,如 附加 或 ^规则"
+            placeholder="Entry name or regular rule, such as append or ^ rule"
             @keydown.enter.prevent="addWiPattern"
           />
           <button class="bbi-btn bbi-btn-primary bbi-btn-sm" type="button" @click="addWiPattern">
-            <Icon name="plus" /> 添加
+            <Icon name="plus" /> Add
           </button>
         </div>
         <ul v-if="settings.excludes.excludedWorldInfoPatterns.length" class="bbi-exclude-chips">
           <li v-for="pat in settings.excludes.excludedWorldInfoPatterns" :key="pat" class="bbi-exclude-chip">
             <span class="bbi-exclude-chip-name">{{ pat }}</span>
-            <button class="bbi-exclude-chip-x" type="button" title="移除" @click="removeWiPattern(pat)">
+            <button class="bbi-exclude-chip-x" type="button" title="Remove" @click="removeWiPattern(pat)">
               <Icon name="close" />
             </button>
           </li>
         </ul>
-        <p v-else class="bbi-field-hint">暂无条目名规则。</p>
+        <p v-else class="bbi-field-hint">There are no rules for entry names.</p>
       </Collapsible>
 
       <!-- 自定义清洗标签:与柏宝书同名单共享 -->
-      <Collapsible title="自定义清洗标签" :open="false">
+      <Collapsible title="Custom cleanup tags" :open="false">
         <p class="bbi-field-hint">
-          填入标签名(如 <code>snow</code>),正文与世界书扫描时会把 <code>&lt;snow&gt;…&lt;/snow&gt;</code> 整块删掉。名单与柏宝书共享。
+          Enter a tag name (e.g.  <code>snow</code>). Story and lorebook scans remove the entire  <code>&lt;snow&gt;…&lt;/snow&gt;</code>  block. Shared with BaiBai Book.
         </p>
         <div class="bbi-striptag-bar">
           <input
             v-model="stripTagDraft"
             class="bbi-input"
             type="text"
-            placeholder="标签名,如 snow"
+            placeholder="Tag name, such as snow"
             @keydown.enter.prevent="addStripTag"
           />
           <button class="bbi-btn bbi-btn-primary bbi-btn-sm" type="button" @click="addStripTag">
-            <Icon name="plus" /> 添加
+            <Icon name="plus" /> Add
           </button>
         </div>
         <ul v-if="settings.excludes.customStripTags.length" class="bbi-exclude-chips">
           <li v-for="tag in settings.excludes.customStripTags" :key="tag" class="bbi-exclude-chip">
             <span class="bbi-exclude-chip-name">&lt;{{ tag }}&gt;</span>
-            <button class="bbi-exclude-chip-x" type="button" title="移除" @click="removeStripTag(tag)">
+            <button class="bbi-exclude-chip-x" type="button" title="Remove" @click="removeStripTag(tag)">
               <Icon name="close" />
             </button>
           </li>
         </ul>
-        <p v-else class="bbi-field-hint">暂无自定义标签。仅内置清洗(思维链、注释、物品旁注等)生效。</p>
+        <p v-else class="bbi-field-hint">No custom cleanup tags. Built-in cleanup still removes reasoning blocks, notes, and item annotations.</p>
       </Collapsible>
 
       <!-- 自定义提示词(与柏宝书同款入口,独立成区) -->
-      <Collapsible title="自定义提示词" :open="false">
+      <Collapsible title="Custom prompts" :open="false">
         <ul class="bbi-prompt-list">
           <li v-for="m in TAG_PROMPT_METAS" :key="m.key" class="bbi-prompt-item">
             <button class="bbi-prompt-open" type="button" @click="openTagPrompt(m)">
               <span class="bbi-prompt-name">{{ m.label }}</span>
               <span class="bbi-prompt-state" :class="{ 'is-custom': isTagPromptCustom(m.key) }">
-                {{ isTagPromptCustom(m.key) ? '已自定义' : '默认' }}
+                {{ isTagPromptCustom(m.key) ? 'Custom' : 'Default' }}
               </span>
               <Icon name="edit" class="bbi-prompt-edit" />
             </button>
           </li>
         </ul>
         <p class="bbi-field-hint prompt-moved-hint">
-          NAI 与 ComfyUI 的书写规范与思维链均已移到「渠道 → 对应后端 → 提示词库」,可存多套、按出图方案选用。
+          Edit specifications and paired checklists in the backend’s prompt library. Save multiple sets and attach one to each generation mode.
         </p>
       </Collapsible>
     </div>
 
     <!-- ===== 排除角色弹窗:搜索 + 勾选列表 ===== -->
     <ModalMask :open="excludeOpen" @close="closeExclude">
-      <div class="bbi-modal" role="dialog" aria-modal="true" aria-label="编辑排除名单">
+      <div class="bbi-modal" role="dialog" aria-modal="true" aria-label="Edit exclusion list">
         <header class="bbi-modal-head">
-          <span class="bbi-modal-title">排除角色</span>
-          <button class="bbi-icon-mini" type="button" title="关闭" @click="closeExclude"><Icon name="close" /></button>
+          <span class="bbi-modal-title">Excluded characters</span>
+          <button class="bbi-icon-mini" type="button" title="Close" @click="closeExclude"><Icon name="close" /></button>
         </header>
 
         <input
           v-model="excludeSearch"
           class="bbi-input"
           type="search"
-          placeholder="搜索角色名…"
+          placeholder="Search for character name…"
           spellcheck="false"
         />
 
@@ -945,31 +945,31 @@ async function confirmUpdate() {
             />
             <span class="bbi-exclude-row-name">{{ name }}</span>
           </label>
-          <p v-if="!charNames.length" class="bbi-field-hint">未读取到角色列表。请先在 ST 里加载角色卡。</p>
-          <p v-else-if="!filteredCharNames.length" class="bbi-field-hint">没有匹配「{{ excludeSearch }}」的角色。</p>
+          <p v-if="!charNames.length" class="bbi-field-hint">The role list was not read. Please load the character card in ST first.</p>
+          <p v-else-if="!filteredCharNames.length" class="bbi-field-hint">No characters match “{{ excludeSearch }}”.</p>
         </div>
 
         <footer class="bbi-modal-foot">
-          <span class="bbi-exclude-count">共 {{ charNames.length }} 个角色 · 已排除 {{ settings.excludes.excludedChars.length }}</span>
+          <span class="bbi-exclude-count">{{ charNames.length }} characters · Excluded {{ settings.excludes.excludedChars.length }}</span>
           <span class="bbi-modal-foot-spacer"></span>
-          <button class="bbi-btn bbi-btn-primary" type="button" @click="closeExclude">完成</button>
+          <button class="bbi-btn bbi-btn-primary" type="button" @click="closeExclude">Done</button>
         </footer>
       </div>
     </ModalMask>
 
     <!-- ===== 排除世界书弹窗:搜索 + 勾选列表(复刻排除角色) ===== -->
     <ModalMask :open="excludeWorldOpen" @close="closeExcludeWorld">
-      <div class="bbi-modal" role="dialog" aria-modal="true" aria-label="编辑排除世界书名单">
+      <div class="bbi-modal" role="dialog" aria-modal="true" aria-label="Edit Excluded lorebook List">
         <header class="bbi-modal-head">
-          <span class="bbi-modal-title">整本排除世界书</span>
-          <button class="bbi-icon-mini" type="button" title="关闭" @click="closeExcludeWorld"><Icon name="close" /></button>
+          <span class="bbi-modal-title">The entire excluded lorebook</span>
+          <button class="bbi-icon-mini" type="button" title="Close" @click="closeExcludeWorld"><Icon name="close" /></button>
         </header>
 
         <input
           v-model="excludeWorldSearch"
           class="bbi-input"
           type="search"
-          placeholder="搜索世界书名…"
+          placeholder="Search lorebook titles…"
           spellcheck="false"
         />
 
@@ -983,47 +983,47 @@ async function confirmUpdate() {
             />
             <span class="bbi-exclude-row-name">{{ name }}</span>
           </label>
-          <p v-if="!worldNames.length" class="bbi-field-hint">未读取到世界书。请先在 ST 里加载 / 挂载世界书。</p>
-          <p v-else-if="!filteredWorldNames.length" class="bbi-field-hint">没有匹配「{{ excludeWorldSearch }}」的世界书。</p>
+          <p v-if="!worldNames.length" class="bbi-field-hint">The lorebook has not been read. Please load/mount the lorebook in ST first.</p>
+          <p v-else-if="!filteredWorldNames.length" class="bbi-field-hint">No lorebooks match “{{ excludeWorldSearch }}”.</p>
         </div>
 
         <footer class="bbi-modal-foot">
-          <span class="bbi-exclude-count">共 {{ worldNames.length }} 本 · 已排除 {{ settings.excludes.excludedWorldNames.length }}</span>
+          <span class="bbi-exclude-count">{{ worldNames.length }} lorebooks · Excluded {{ settings.excludes.excludedWorldNames.length }}</span>
           <span class="bbi-modal-foot-spacer"></span>
-          <button class="bbi-btn bbi-btn-primary" type="button" @click="closeExcludeWorld">完成</button>
+          <button class="bbi-btn bbi-btn-primary" type="button" @click="closeExcludeWorld">Done</button>
         </footer>
       </div>
     </ModalMask>
 
     <!-- ===== 渠道编辑弹窗 ===== -->
     <ModalMask :open="!!editingChannel" @close="closeChannel">
-      <div v-if="editingChannel" class="bbi-modal" role="dialog" aria-modal="true" aria-label="编辑渠道">
+      <div v-if="editingChannel" class="bbi-modal" role="dialog" aria-modal="true" aria-label="Edit channel">
         <header class="bbi-modal-head">
-          <span class="bbi-modal-title">编辑渠道</span>
-          <button class="bbi-icon-mini" type="button" title="关闭" @click="closeChannel"><Icon name="close" /></button>
+          <span class="bbi-modal-title">Edit channel</span>
+          <button class="bbi-icon-mini" type="button" title="Close" @click="closeChannel"><Icon name="close" /></button>
         </header>
 
         <label class="bbi-modal-field">
-          <span class="bbi-modal-label">渠道名</span>
-          <input v-model="editingChannel.name" class="bbi-input" placeholder="渠道名" />
+          <span class="bbi-modal-label">Channel name</span>
+          <input v-model="editingChannel.name" class="bbi-input" placeholder="Channel name" />
         </label>
         <label class="bbi-modal-field">
-          <span class="bbi-modal-label">API 地址</span>
-          <input v-model="editingChannel.url" class="bbi-input" placeholder="如 https://api.openai.com/v1" />
+          <span class="bbi-modal-label">API URL</span>
+          <input v-model="editingChannel.url" class="bbi-input" placeholder="Such as https://api.openai.com/v1" />
         </label>
         <label class="bbi-modal-field">
-          <span class="bbi-modal-label">API 密钥</span>
+          <span class="bbi-modal-label">API Key</span>
           <div class="bbi-model-row">
             <input
               v-model="editingChannel.key"
               class="bbi-input"
               :type="showKey ? 'text' : 'password'"
-              placeholder="API 密钥"
+              placeholder="API Key"
             />
             <button
               class="bbi-icon-mini"
               type="button"
-              :title="showKey ? '隐藏密钥' : '显示密钥'"
+              :title="showKey ? 'Hide key' : 'Show key'"
               :aria-pressed="showKey"
               @click="showKey = !showKey"
             >
@@ -1032,14 +1032,14 @@ async function confirmUpdate() {
           </div>
         </label>
         <label class="bbi-modal-field">
-          <span class="bbi-modal-label">模型</span>
+          <span class="bbi-modal-label">Model</span>
           <div class="bbi-model-row">
             <!-- 可搜索 combobox:已拉取到模型列表时,聚焦弹出过滤菜单;没列表时就是普通输入框 -->
             <div class="bbi-combo">
               <input
                 v-model="editingChannel.model"
                 class="bbi-input"
-                :placeholder="modelList.length ? '搜索或输入模型名…' : '模型名,如 gpt-4o-mini'"
+                :placeholder="modelList.length ? 'Search or enter a model…' : 'Model name, e.g. gpt-4o-mini'"
                 @focus="openModelMenu"
                 @input="modelQuery = editingChannel.model; modelMenuOpen = true"
                 @blur="closeModelMenuSoon"
@@ -1047,7 +1047,7 @@ async function confirmUpdate() {
               <!-- 自绘下拉三角(纯装饰,pointer-events:none → 点击穿透到输入框照常聚焦展开);仅在有可选模型时显示 -->
               <span v-if="modelList.length" class="bbi-combo-caret" :class="{ 'is-open': modelMenuOpen }" aria-hidden="true" />
               <ul v-if="modelMenuOpen && modelList.length" class="bbi-combo-menu">
-                <li v-if="!filteredModels.length" class="bbi-combo-empty">无匹配模型</li>
+                <li v-if="!filteredModels.length" class="bbi-combo-empty">No matching model</li>
                 <li
                   v-for="m in filteredModels"
                   :key="m"
@@ -1062,7 +1062,7 @@ async function confirmUpdate() {
             <button
               class="bbi-icon-mini"
               type="button"
-              :title="loadingModels[editingChannel.id] ? '拉取中…' : '拉取模型'"
+              :title="loadingModels[editingChannel.id] ? 'Loading…' : 'Load models'"
               :disabled="loadingModels[editingChannel.id]"
               @click="pullModels(editingChannel)"
             >
@@ -1072,71 +1072,71 @@ async function confirmUpdate() {
         </label>
         <div class="bbi-channel-row">
           <label class="bbi-mini-field">
-            <span>温度</span>
+            <span>Temperature</span>
             <input v-model.number="editingChannel.temperature" class="bbi-input" type="number" step="0.1" min="0" max="2" />
           </label>
           <label class="bbi-mini-field">
-            <span>最大 token</span>
+            <span>Max token</span>
             <input v-model.number="editingChannel.maxTokens" class="bbi-input" type="number" step="256" min="256" />
           </label>
           <label class="bbi-mini-field">
-            <span>超时(秒)</span>
+            <span>Timeout (s)</span>
             <input v-model.number="editingChannel.timeoutSec" class="bbi-input" type="number" step="10" min="1" />
           </label>
           <!-- 思考强度用 BbiSelect(纯选择,不唤起输入法);它自带 180px 固定宽,
                这里要跟其余三个等分,故在 .bbi-mini-field 内用 :deep 放开宽度 -->
           <div class="bbi-mini-field">
-            <span>思考强度</span>
+            <span>Reasoning effort</span>
             <BbiSelect
               v-model="editingChannel.reasoningEffort"
               :options="REASONING_EFFORT_OPTIONS"
-              aria-label="思考强度"
+              aria-label="Reasoning effort"
             />
           </div>
         </div>
         <span class="bbi-field-hint">
           {{
             editingTagGenMode === 'independent'
-              ? '思考强度不知道的就选 auto，关思考选 none，DS 系推荐 max'
-              : '预设模式下选 auto 将沿用所选预设里的思考强度；也可手动指定 none / low / high 等覆盖'
+              ? 'Choose auto if unsure, or none to disable reasoning. For DeepSeek try max.'
+              : 'Auto uses the preset’s reasoning effort. Select another level to override it.'
           }}
         </span>
         <label class="bbi-switch-row">
-          <span class="bbi-modal-label">流式传输</span>
+          <span class="bbi-modal-label">Streaming</span>
           <input v-model="editingChannel.stream" type="checkbox" class="bbi-checkbox" />
         </label>
 
         <div class="bbi-tag-gen-mode">
           <div class="bbi-assign">
             <div class="bbi-assign-row">
-              <span class="bbi-field-label">tag 提示词方式</span>
-              <BbiSelect v-model="editingTagGenModeSel" :options="TAG_GEN_MODE_OPTIONS" aria-label="此渠道的 tag 提示词方式" />
+              <span class="bbi-field-label">Prompt assembly</span>
+              <BbiSelect v-model="editingTagGenModeSel" :options="TAG_GEN_MODE_OPTIONS" aria-label="Prompt assembly for this channel" />
             </div>
           </div>
           <div v-if="editingTagGenMode === 'named-preset'" class="bbi-assign">
             <div class="bbi-assign-row">
-              <span class="bbi-field-label">指定预设</span>
+              <span class="bbi-field-label">Specific preset</span>
               <BbiSelect
                 v-model="editingTagGenPreset"
                 :options="CHANNEL_TAG_GEN_PRESET_OPTIONS"
-                aria-label="此渠道生成 tag 使用的 ST 预设"
+                aria-label="ST preset for this channel"
               />
             </div>
           </div>
-          <p v-if="editingTagGenMode === 'current-preset'" class="bbi-field-hint">使用当前预设进行生成tag</p>
-          <p v-else-if="editingTagGenMode === 'named-preset'" class="bbi-field-hint">使用指定预设进行生成tag</p>
-          <p v-else class="bbi-field-hint">由插件独立组装提示词</p>
+          <p v-if="editingTagGenMode === 'current-preset'" class="bbi-field-hint">Use current ST preset</p>
+          <p v-else-if="editingTagGenMode === 'named-preset'" class="bbi-field-hint">Use selected ST preset</p>
+          <p v-else class="bbi-field-hint">Assemble independently</p>
         </div>
 
         <label class="bbi-modal-field">
-          <span class="bbi-modal-label">排除参数</span>
+          <span class="bbi-modal-label">Exclude Params</span>
           <input
             v-model="excludeParamsText"
             class="bbi-input"
             type="text"
-            placeholder="逗号分隔,如 temperature, max_tokens"
+            placeholder="Comma separated, such as temperature, max_tokens"
           />
-          <span class="bbi-field-hint">这些参数会在发请求前从请求体里删除,用于规避不接受该参数的兼容端点报错。逗号分隔,留空则不排除。</span>
+          <span class="bbi-field-hint">These parameters are removed from the request body before sending, for endpoints that do not accept them. Separate names with commas; leave blank to exclude nothing.</span>
         </label>
         <p v-if="testing[editingChannel.id]" class="bbi-channel-test">{{ testing[editingChannel.id] }}</p>
 
@@ -1144,13 +1144,13 @@ async function confirmUpdate() {
           <!-- 删除靠左、与右侧主操作拉开,破坏性动作不与「完成」相邻,降低误触。
                删除:始终显示文字;测试:PC 显「测试渠道」,移动端只显「测试」(短版,省版面) -->
           <button class="bbi-btn bbi-btn-danger" type="button" @click="askRemoveChannel">
-            <Icon name="trash" /> 删除
+            <Icon name="trash" /> Delete
           </button>
           <span class="bbi-modal-foot-spacer"></span>
-          <button class="bbi-btn" type="button" title="测试渠道" @click="doTest(editingChannel)">
-            <Icon name="plug" /> <span class="bbi-btn-label-full">测试渠道</span><span class="bbi-btn-label-short">测试</span>
+          <button class="bbi-btn" type="button" title="Test channel" @click="doTest(editingChannel)">
+            <Icon name="plug" /> <span class="bbi-btn-label-full">Test channel</span><span class="bbi-btn-label-short">Test</span>
           </button>
-          <button class="bbi-btn bbi-btn-primary" type="button" @click="confirmChannel">完成</button>
+          <button class="bbi-btn bbi-btn-primary" type="button" @click="confirmChannel">Done</button>
         </footer>
 
         <!-- 删除渠道二次确认:叠在渠道弹窗之上。置于 v-if="editingChannel" 块内,
@@ -1158,14 +1158,14 @@ async function confirmUpdate() {
              ConfirmDialog 自身 teleport + top-layer,放这儿不影响其渲染层级。 -->
         <ConfirmDialog
           v-model:open="confirmDeleteOpen"
-          title="删除渠道"
-          confirm-text="删除"
+          title="Delete channel"
+          confirm-text="Delete"
           confirm-icon="trash"
           tone="danger"
           top-layer
           @confirm="confirmRemoveChannel"
         >
-          确定删除渠道「{{ editingChannel.name || '未命名渠道' }}」吗?此操作不可撤销,已指派该渠道的任务会被清空。
+          确定删除渠道「{{ editingChannel.name || 'Unnamed channel' }}」吗?此操作不可撤销,已指派该渠道的任务会被清空。
         </ConfirmDialog>
       </div>
     </ModalMask>
@@ -1177,11 +1177,11 @@ async function confirmUpdate() {
         class="bbi-modal bbi-modal-wide"
         role="dialog"
         aria-modal="true"
-        :aria-label="`编辑${editingTagPrompt.label}`"
+        :aria-label="`Edit ${editingTagPrompt.label}`"
       >
         <header class="bbi-modal-head">
           <span class="bbi-modal-title">编辑{{ editingTagPrompt.label }}</span>
-          <button class="bbi-icon-mini" type="button" title="关闭" @click="closeTagPrompt"><Icon name="close" /></button>
+          <button class="bbi-icon-mini" type="button" title="Close" @click="closeTagPrompt"><Icon name="close" /></button>
         </header>
 
         <p class="bbi-modal-label">{{ editingTagPrompt.hint }}</p>
@@ -1189,7 +1189,7 @@ async function confirmUpdate() {
         <!-- 可用宏:点一下插入到光标处(规范与思维链四份都有自然语言条件段,ComfyUI 规范另有 {{nl}};
              无宏的条目不显示这一栏) -->
         <div v-if="editingTagPrompt.macros.length" class="bbi-macro-bar">
-          <span class="bbi-macro-tip">点击插入宏:</span>
+          <span class="bbi-macro-tip">Click to insert macro:</span>
           <button
             v-for="mac in editingTagPrompt.macros"
             :key="mac.token"
@@ -1213,25 +1213,26 @@ async function confirmUpdate() {
 
         <footer class="bbi-modal-foot">
           <button class="bbi-btn bbi-btn-danger" type="button" @click="resetTagPromptDraft">
-            <Icon name="refresh" /> 恢复默认
+            <Icon name="refresh" /> Restore defaults
           </button>
           <span class="bbi-modal-foot-spacer"></span>
-          <button class="bbi-btn" type="button" @click="closeTagPrompt">取消</button>
-          <button class="bbi-btn bbi-btn-primary" type="button" @click="saveTagPrompt">完成</button>
+          <button class="bbi-btn" type="button" @click="closeTagPrompt">Cancel</button>
+          <button class="bbi-btn bbi-btn-primary" type="button" @click="saveTagPrompt">Done</button>
         </footer>
       </div>
     </ModalMask>
 
     <ConfirmDialog
       v-model:open="updateConfirmOpen"
-      title="发现新版本"
-      confirm-text="更新并刷新"
-      busy-text="更新中…"
+      title="New version found"
+      confirm-text="Update and reload"
+      busy-text="Updating…"
       :busy="updateState.updating"
       @confirm="confirmUpdate"
     >
+      <UpdateStatus />
       当前版本 v{{ updateState.current || '—' }},最新版本 v{{ updateState.latest }}。<br />
-      现在更新吗?更新完成后会自动刷新页面生效。
+      Update now? The page will reload when installation finishes.
     </ConfirmDialog>
   </section>
 </template>
@@ -1556,7 +1557,7 @@ async function confirmUpdate() {
 .bbi-mini-field :deep(.bbi-select-box) {
   width: 100%;
 }
-/* 与相邻 number 输入等高:触发器默认 padding 比 .bbi-input 略小 */
+/* 与相邻 number 输入等高:触发器Default padding 比 .bbi-input 略小 */
 .bbi-mini-field :deep(.bbi-select-trigger) {
   padding: 7px 10px;
 }
@@ -1582,7 +1583,7 @@ async function confirmUpdate() {
   background: var(--bbi-danger-soft);
 }
 
-/* 测试按钮文字:默认(PC)显完整版,短版藏起;窄屏在媒体查询里互换 */
+/* 测试按钮文字:Default(PC)显完整版,短版藏起;窄屏在媒体查询里互换 */
 .bbi-btn-label-short {
   display: none;
 }

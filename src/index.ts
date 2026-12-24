@@ -110,9 +110,9 @@ async function hydrateWhenReady(attempt = 0) {
       // ready 事件里的 revision 已经对应真实角色库。
       registerPublicInterface();
       void checkForUpdate();
-      console.log(`[柏宝绘] 已加载 v${__BBI_VERSION__},设置已同步`);
+      console.log(`[BaiBai Image] Loaded v${__BBI_VERSION__}, settings synchronized`);
     } catch (e) {
-      console.error('[柏宝绘] 设置载入失败', e);
+      console.error('[BaiBai Image] Settings failed to load', e);
     }
     return;
   }

@@ -131,32 +131,32 @@ describe('auto tag prompt', () => {
     const messages = await buildAutoTagMessages(context(), 1, options, null);
 
     expect(messages[0].content).toContain('附加规则');
-    expect(messages.some(m => m.role === 'system' && m.content.includes('你是严谨的剧情画面规划与生图提示词编写员'))).toBe(true);
-    expect(messages.some(m => m.content.includes('除一个 <thinking> 块和一个 JSON 对象外'))).toBe(true);
-    expect(messages.some(m => m.content.includes('最终结果必须包含且只能包含一个可解析的 JSON 对象'))).toBe(true);
-    expect(messages.some(m => m.content.includes('images 数量必须在 0～3 之间'))).toBe(true);
-    expect(messages.some(m => m.content.includes('没有值得绘制的可见瞬间时可以返回空数组'))).toBe(true);
-    expect(messages.some(m => m.content.includes('不得包含质量词'))).toBe(true);
-    expect(messages.some(m => m.content.includes('先完成角色建档与变化检查'))).toBe(true);
-    expect(messages.some(m => m.content.includes('同一事件的相邻动作'))).toBe(true);
-    expect(messages.some(m => m.content.includes('两人同框不等于必须横屏'))).toBe(true);
+    expect(messages.some(m => m.role === 'system' && m.content.includes("You are a meticulous scene planner and image prompt writer"))).toBe(true);
+    expect(messages.some(m => m.content.includes("Return only one <thinking> block and one JSON object"))).toBe(true);
+    expect(messages.some(m => m.content.includes("The final result must contain exactly one parseable JSON object"))).toBe(true);
+    expect(messages.some(m => m.content.includes("images must contain 0 to 3 images"))).toBe(true);
+    expect(messages.some(m => m.content.includes("You may return an empty array if no visible moment is worth illustrating"))).toBe(true);
+    expect(messages.some(m => m.content.includes("Exclude quality tags"))).toBe(true);
+    expect(messages.some(m => m.content.includes("Check registrations and changes before selecting images"))).toBe(true);
+    expect(messages.some(m => m.content.includes("Avoid successive actions or alternate angles of the same event"))).toBe(true);
+    expect(messages.some(m => m.content.includes("Two people in one frame do not automatically require landscape"))).toBe(true);
     expect(messages.some(m => m.content.includes('"field":"new"'))).toBe(true);
     expect(messages.some(m => m.content.includes('"hair":"long black hair","eyes":"blue eyes"'))).toBe(true);
-    expect(messages.some(m => m.content.includes('首次出场就必须建档'))).toBe(true);
-    expect(messages.some(m => m.content.includes('角色卡、世界书、柏宝书或持续剧情'))).toBe(true);
-    expect(messages.some(m => m.content.includes('hair 与 eyes 必填'))).toBe(true);
+    expect(messages.some(m => m.content.includes("register them at their first appearance"))).toBe(true);
+    expect(messages.some(m => m.content.includes("a character card, World Info, BaiBai Book or ongoing story"))).toBe(true);
+    expect(messages.some(m => m.content.includes("Both hair and eyes are required"))).toBe(true);
     expect(messages.some(m => m.content.includes('"position":"P2"'))).toBe(true);
-    expect(messages.some(m => m.content.includes('后续不得重新随机'))).toBe(true);
+    expect(messages.some(m => m.content.includes("never randomize it again"))).toBe(true);
     // 建档不受入选与否影响,也不受位置门控 —— 这两条是修复的核心,措辞必须在协议里
-    expect(messages.some(m => m.content.includes('不论他是否入选本次图片'))).toBe(true);
-    expect(messages.some(m => m.content.includes('建档在本楼全程有效'))).toBe(true);
+    expect(messages.some(m => m.content.includes("whether or not they appear in an image this time"))).toBe(true);
+    expect(messages.some(m => m.content.includes("A new profile applies throughout the target message"))).toBe(true);
     // 已撤销的 characters 审计:不得回流到协议里
-    expect(messages.some(m => m.content.includes('characters'))).toBe(false);
+    expect(messages.some(m => /["']characters["']\s*:|characters\[\]/.test(m.content))).toBe(false);
     expect(messages.some(m => m.content.includes('"tag":"@小雪'))).toBe(false);
     const user = messages[messages.length - 1];
     expect(user.role).toBe('user');
-    expect(user.content).toContain('【角色固定外貌库】[system-maintained; currently empty]');
-    expect(user.content).toContain('当前为空，没有任何角色已建档');
+    expect(user.content).toContain("【Fixed Character Appearance Library】[system-maintained; currently empty]");
+    expect(user.content).toContain("No characters have profiles");
     expect(user.content).not.toContain('上一层');
     expect(user.content).toContain('目标第一行 ⟦P1⟧\n\n目标第三行 ⟦P2⟧');
     expect(user.content).not.toContain('[L0001]');
@@ -175,9 +175,9 @@ describe('auto tag prompt', () => {
     };
     const messages = await buildAutoTagMessages(context(), 1, options, null);
 
-    expect(messages.some(m => m.content.includes('images 数量必须在 2～4 之间'))).toBe(true);
-    expect(messages.some(m => m.content.includes('下限 2 是用户明确要求'))).toBe(true);
-    expect(messages.some(m => m.content.includes('不得返回少于 2 张或空数组'))).toBe(true);
+    expect(messages.some(m => m.content.includes("images must contain between 2 and 4 images"))).toBe(true);
+    expect(messages.some(m => m.content.includes("The user explicitly requires at least 2"))).toBe(true);
+    expect(messages.some(m => m.content.includes("Never return fewer than 2 images or an empty array"))).toBe(true);
   });
 
   it('uses the prepared target snapshot without recomputing position IDs', async () => {
@@ -269,95 +269,95 @@ describe('auto tag prompt', () => {
     };
     const messages = await buildAutoTagMessages(context(), 1, options, null);
 
-    const thinkingMsg = messages.find(m => m.content.includes('输出前思考清单'));
+    const thinkingMsg = messages.find(m => m.content.includes("Pre-output checklist"));
     expect(thinkingMsg?.role).toBe('system');
 
     // 两层结构:A~E 是整楼一次的全局判断,第二层是逐图槽位块。
     // 结构骨架比逐字文案更值得钉——散装 bullet 正是模型把每图压成一句话的原因。
-    expect(thinkingMsg?.content).toContain('第一层｜全局判断（整楼各做一次）');
-    expect(thinkingMsg?.content).toContain('第二层｜逐张图槽位块');
-    expect(thinkingMsg?.content).toContain('不得合并、不得跨图共用一份');
-    expect(thinkingMsg?.content).toContain('第三层｜落笔前自查');
-    for (const slot of ['人物：', '核心动作：', '景别：', '场景：', '环境光：', 'size：']) {
+    expect(thinkingMsg?.content).toContain("Layer 1 | Global decisions (once per message)");
+    expect(thinkingMsg?.content).toContain("Layer 2 | One block of fields per image");
+    expect(thinkingMsg?.content).toContain("Never merge blocks or share one across images");
+    expect(thinkingMsg?.content).toContain("Layer 3 | Final checks before writing");
+    for (const slot of ['Characters:', 'Core action:', 'Shot:', 'Setting:', 'Ambient light:', 'size:']) {
       expect(thinkingMsg?.content).toContain(slot);
     }
-    expect(thinkingMsg?.content).toContain('<角色名>｜表情｜视线｜本镜头可见服装｜临时状态｜个人动作');
-    expect(thinkingMsg?.content).toContain('确实不适用的槽位写 "-"');
-    expect(thinkingMsg?.content).toContain('核心动作、景别、表情、视线、场景、环境光、size 七项永远不得为 "-"');
+    expect(thinkingMsg?.content).toContain("<name> | expression | gaze | clothing visible in this shot | temporary state | individual action");
+    expect(thinkingMsg?.content).toContain("Write \"-\" if a field genuinely does not apply");
+    expect(thinkingMsg?.content).toContain("These seven entries must never be \"-\": core action, shot, expression, gaze, setting, ambient light and size");
     // 表情/视线此前全库没有槽位,是「木脸」的根因;两个后端规范也要各带一份。
-    expect(thinkingMsg?.content).toContain('两项都不得留空，面无表情也要主动填 expressionless');
-    expect(thinkingMsg?.content).toContain('表情与视线填后端规范给出的标准 danbooru 词');
-    expect(thinkingMsg?.content).toContain('没有漏掉表情、视线或环境光');
+    expect(thinkingMsg?.content).toContain("Never leave either field blank. Explicitly enter expressionless");
+    expect(thinkingMsg?.content).toContain("For expression and gaze use standard Danbooru terms from the backend specification");
+    expect(thinkingMsg?.content).toContain("Expression, gaze and ambient light are present");
     // 不再发送 assistant 预填充,消息以 user 任务消息收尾。
-    expect(thinkingMsg?.content).toContain('不得开启第二个 <thinking> 块');
+    expect(thinkingMsg?.content).toContain("Do not open a second <thinking> block");
 
     // 以下是重写前就必须守住的既有约束,逐条确认没有在重构中丢失。
-    expect(thinkingMsg?.content).toContain('不得把临时状态恢复成角色默认值');
-    expect(thinkingMsg?.content).toContain('即使 images 为空也不能跳过这一步');
-    expect(thinkingMsg?.content).toContain('视觉明确度、剧情重要度、动作完整度');
-    expect(thinkingMsg?.content).toContain('下限大于 0 时从较次但仍可见的候选中补足');
-    expect(thinkingMsg?.content).toContain('一次快门完整拍下');
+    expect(thinkingMsg?.content).toContain("Do not reset temporary conditions to character defaults");
+    expect(thinkingMsg?.content).toContain("Never skip this step, even when images is empty");
+    expect(thinkingMsg?.content).toContain("visual clarity, importance to the plot, completeness of the action");
+    expect(thinkingMsg?.content).toContain("If the minimum is above zero, fill any shortfall with lower-ranked but still visible moments");
+    expect(thinkingMsg?.content).toContain("what one shutter release could capture");
     // size 判定口径瘦身后只留在后端规范一份(thinking 与协议都不再复述),
     // 但整套消息里必须仍有且有这一份,否则模型无从判断横竖。
-    expect(messages.some(m => m.content.includes('双人近距离构图可写 portrait'))).toBe(true);
-    expect(thinkingMsg?.content).not.toContain('双人近距离可 portrait');
-    expect(thinkingMsg?.content).toContain('只跳过没有视觉变化的对话');
-    expect(thinkingMsg?.content).toContain('首次出场就建档');
-    expect(thinkingMsg?.content).toContain('不论他是否入选本次图片');
-    expect(thinkingMsg?.content).toContain('建档在本楼全程有效');
+    expect(messages.some(m => m.content.includes("a tightly framed pair"))).toBe(true);
+    expect(thinkingMsg?.content).not.toContain("two-person close shots may use portrait");
+    expect(thinkingMsg?.content).toContain("Skip only dialogue without visual change");
+    expect(thinkingMsg?.content).toContain("register them on first appearance");
+    expect(thinkingMsg?.content).toContain("whether or not they appear in a selected image");
+    expect(thinkingMsg?.content).toContain("A new profile applies throughout this message");
     // 建档的 hair 必须带长度/发型:只写颜色的旧措辞会让模型以 black hair 过关。
-    expect(thinkingMsg?.content).toContain('hair 必须同时带发色和长度/发型');
-    expect(thinkingMsg?.content).not.toContain('hair 与 eyes 都不得留空');
+    expect(thinkingMsg?.content).toContain("Hair must include both color and length/style");
+    expect(thinkingMsg?.content).not.toContain("hair and eyes cannot be empty");
     // 白皙肤色词禁令(ComfyUI 默认肤色已够白,叠 pale skin 会白得失真):
     // 规范给禁令,思维链第三层给落笔前的检查位;tan/dark skin 是豁免项。
-    expect(messages.some(m => m.content.includes('白皙词一律禁止'))).toBe(true);
-    expect(thinkingMsg?.content).toContain('白皙肤色词混进任何一张图');
-    expect(thinkingMsg?.content).toContain('tan、dark skin 不在此列');
+    expect(messages.some(m => m.content.includes("Never use pale skin, white skin, fair skin"))).toBe(true);
+    expect(thinkingMsg?.content).toContain("No image includes light-skin terms");
+    expect(thinkingMsg?.content).toContain("This does not apply to tan or dark skin");
     // 建档字段的详细写法瘦身后只留在任务协议一份,thinking 不再复述。
-    expect(messages.some(m => m.content.includes('建档写法：{"name":"角色名","field":"new"'))).toBe(true);
+    expect(messages.some(m => m.content.includes("Register with {\"name\":\"Character name\",\"field\":\"new\""))).toBe(true);
     // 新旧档案的 position 语义、时代判断的发挥边界:瘦身后各自只留一份权威副本
     // (分别在任务协议与后端规范),thinking 不再复述,但整套消息里必须仍在。
-    expect(messages.some(m => m.content.includes('该位置之前的图片使用旧档案'))).toBe(true);
-    expect(messages.some(m => m.content.includes('证据较少时可以合理补全时代风格'))).toBe(true);
-    expect(thinkingMsg?.content).toContain('不得退回中性服装或默认现代都市');
-    expect(thinkingMsg?.content).toContain('把未知的场景事实具体化');
+    expect(messages.some(m => m.content.includes("Use the old profile before that position"))).toBe(true);
+    expect(messages.some(m => m.content.includes("With limited evidence, you may reasonably fill in period style"))).toBe(true);
+    expect(thinkingMsg?.content).toContain("Do not fall back on neutral clothing or a default modern city");
+    expect(thinkingMsg?.content).toContain("Do not use it to invent specific details about unknown scene facts");
     // 泥地/地形禁令原本 3 份(规范 + 槽位 + 自查),瘦身后规范留完整版、
     // thinking 只留一句「没依据就别写」。outdoors/forest 的具体口径归规范。
-    expect(messages.some(m => m.content.includes('只确定“森林”时写 forest 即可'))).toBe(true);
-    expect(messages.some(m => m.content.includes('不得为了丰富画面自行添加泥地、土路'))).toBe(true);
-    expect(thinkingMsg?.content).toContain('没依据就别写');
-    expect(thinkingMsg?.content).toContain('没依据就删除');
-    expect(thinkingMsg?.content).toContain('只有名字实际列在【角色固定外貌库】区块中的才算已建档');
-    expect(thinkingMsg?.content).toContain('按正文 P 位置维护每个角色的临时服装');
-    expect(thinkingMsg?.content).toContain('视觉指纹');
-    expect(thinkingMsg?.content).toContain('版型/剪裁 + 主色 + 关键部件');
-    expect(thinkingMsg?.content).toContain('裤袜含颜色与透明度');
-    expect(thinkingMsg?.content).toContain('模型会自行重新设计的孤立词');
+    expect(messages.some(m => m.content.includes("If it establishes only a forest, use forest"))).toBe(true);
+    expect(messages.some(m => m.content.includes("Do not add mud, dirt roads"))).toBe(true);
+    expect(thinkingMsg?.content).toContain("Omit them without evidence");
+    expect(thinkingMsg?.content).toContain("Remove unsupported tags for terrain");
+    expect(thinkingMsg?.content).toContain("Only names actually listed in the 【Fixed Character Appearance Library】 count as registered");
+    expect(thinkingMsg?.content).toContain("temporary clothing state by P position");
+    expect(thinkingMsg?.content).toContain("visual fingerprint");
+    expect(thinkingMsg?.content).toContain("style/cut + main color + key pieces");
+    expect(thinkingMsg?.content).toContain("color and opacity of tights");
+    expect(thinkingMsg?.content).toContain("that let the model redesign the outfit");
     // 槽位侧同样要挡住笼统词,否则 C 段定了 navy school blazer、槽位里仍退回 school uniform。
-    expect(thinkingMsg?.content).toContain('槽位里不许退回 school uniform、dress、pantyhose 这种笼统孤立词');
-    expect(thinkingMsg?.content).toContain('多人画面每人的服装各写各的');
+    expect(thinkingMsg?.content).toContain("Never revert to isolated generic terms such as school uniform, dress or pantyhose");
+    expect(thinkingMsg?.content).toContain("clothing separately and bind it to that person in tag");
     // 自查项要点名服装,上一版只提「表情视线」,模型自查时就只核对了表情视线。
-    expect(thinkingMsg?.content).toContain('没有谁的衣服只写在槽位里却没进 tag');
+    expect(thinkingMsg?.content).toContain("No outfit appears only in the planning fields");
     // 配角只写「弯腰换鞋」不写表情词 → tag 里他没有表情。角色行必须逐人写全英文词。
-    expect(thinkingMsg?.content).toContain('配角也要写全');
-    expect(thinkingMsg?.content).toContain('这一行没有表情词');
-    expect(thinkingMsg?.content).toContain('每个入画角色都各有一个绑定到自己的表情词和视线词');
+    expect(thinkingMsg?.content).toContain("including supporting characters");
+    expect(thinkingMsg?.content).toContain("A description of the action alone leaves the face unspecified");
+    expect(thinkingMsg?.content).toContain("Each person in frame has an expression term and gaze term bound to them");
     // 超限重选必须发生在 E 段,不能等到第三层「让位」——那几块槽位是白写的。
-    expect(thinkingMsg?.content).toContain('写出 P 列表之前先数一遍');
-    expect(thinkingMsg?.content).toContain('这一层只核对、不改决定');
+    expect(thinkingMsg?.content).toContain("Count before writing the P list");
+    expect(thinkingMsg?.content).toContain("This layer verifies decisions only");
     expect(messages.some(m => m.content.includes('navy school blazer, white collared shirt, red ribbon'))).toBe(true);
-    expect(thinkingMsg?.content).toContain('镜头外不可见的部件可以省略，但省略不等于脱掉');
-    expect(thinkingMsg?.content).toContain('没有散落的无主特征');
-    expect(messages.some(m => m.content.includes('每个在场正式角色必须二选一'))).toBe(true);
-    expect(messages.some(m => m.content.includes('禁止把两人的外貌特征散放成无法归属的一串公共 tag'))).toBe(true);
-    expect(thinkingMsg?.content).toContain('定一套具体、自洽的时代/文明/视觉体系并全楼沿用');
-    expect(messages.some(m => m.content.includes('必须先判断，并主动具体化'))).toBe(true);
-    expect(messages.some(m => m.content.includes('具体不等于编造'))).toBe(true);
-    expect(messages.some(m => m.content.includes('不得为了丰富画面自行添加泥地、土路'))).toBe(true);
-    expect(messages.some(m => m.content.includes('允许为了完成画面作合理猜测'))).toBe(false);
+    expect(thinkingMsg?.content).toContain("You may omit out-of-frame items. Omission does not mean removal");
+    expect(thinkingMsg?.content).toContain("No unassigned traits remain");
+    expect(messages.some(m => m.content.includes("For each established character present, either identify"))).toBe(true);
+    expect(messages.some(m => m.content.includes("Never scatter the traits of two people into a shared list"))).toBe(true);
+    expect(thinkingMsg?.content).toContain("Choose a specific, coherent period, civilization or visual system and keep it throughout the message");
+    expect(messages.some(m => m.content.includes("establish these first and actively make them concrete"))).toBe(true);
+    expect(messages.some(m => m.content.includes("Being specific"))).toBe(true);
+    expect(messages.some(m => m.content.includes("Do not add mud, dirt roads"))).toBe(true);
+    expect(messages.some(m => m.content.includes("make reasonable guesses to complete the image"))).toBe(false);
     const last = messages[messages.length - 1];
     expect(last.role).toBe('user');
-    expect(last.content).toContain('目标正文');
+    expect(last.content).toContain("Target text");
   });
 
   it('uses custom thinking when provided', async () => {
@@ -379,7 +379,7 @@ describe('auto tag prompt', () => {
     }
 
     expect(messages.some(m => m.content.includes('自定义清单'))).toBe(true);
-    expect(messages.some(m => m.content.includes('输出前思考清单'))).toBe(false);
+    expect(messages.some(m => m.content.includes('Pre-output checklist'))).toBe(false);
     // 预填充功能已移除:消息里不应再出现 assistant 角色。
     expect(messages.some(m => m.role === 'assistant')).toBe(false);
   });
@@ -457,20 +457,20 @@ describe('auto tag prompt', () => {
       let text = (await buildAutoTagMessages(context(), 1, options, null))
         .map(m => m.content)
         .join('\n');
-      expect(text).toContain('判定为同人时同一行定出最终身份 tag 词');
+      expect(text).toContain("settle the final identity tag on the same line");
       expect(text).toContain(
-        '每个同人角色的 tag 串里都有 B 段定下的 character name \\(copyright name\\) 身份 tag',
+        "Every character from an existing work has the character name \\(copyright name\\) identity tag settled in B",
       );
-      expect(text).toContain('若本图协议含 negative 键');
-      expect(text).not.toContain('若本图是显式 NSFW 场景');
+      expect(text).toContain("If the protocol for this image includes a negative key");
+      expect(text).not.toContain("For explicit NSFW scenes");
       // spec 的转义指导必须原样到达模型:模板字符串里 \( 会被烹饪成 (,
       // 0.1.16 起这条实际发给模型的就是未转义括号,一直是坏的。
-      expect(text).toContain('实际提示词形态为 character name \\(copyright name\\)');
+      expect(text).toContain("The actual form is character name \\(copyright name\\)");
       expect(text).toContain('"character name \\\\(copyright name\\\\)"');
-      expect(text).not.toContain('形态为 character name (copyright name)');
+      expect(text).not.toContain("The actual form is character name (copyright name)");
       // 白皙肤色词禁令只给 ComfyUI:本地模型默认肤色已够白,再叠 pale skin 会白得失真。
-      expect(text).toContain('白皙词一律禁止');
-      expect(text).toContain('白皙肤色词混进任何一张图');
+      expect(text).toContain("Never use pale skin, white skin, fair skin");
+      expect(text).toContain("No image includes light-skin terms");
 
       // NAI 4 系:身份 tag 不转义 + 显式 NSFW 解剖落点(从有变无的回归,此处补回)。
       // 负面词由后端按模型固定附加,AI 不写 negative——不该有 negative 条件自查。
@@ -478,30 +478,30 @@ describe('auto tag prompt', () => {
       activeNaiPlan().model = 'nai-diffusion-4-5-full';
       const nai45 = await buildAutoTagMessages(context(), 1, options, null);
       text = nai45.map(m => m.content).join('\n');
-      expect(text).toContain('判定为同人时同一行定出最终身份 tag 词');
-      expect(text).toContain('不转义圆括号');
-      expect(text).toContain('若正文明确为显式 NSFW 场景');
-      expect(text).toContain('若本图是显式 NSFW 场景');
-      expect(text).not.toContain('若本图协议含 negative 键');
+      expect(text).toContain("give the final identity tag on that line");
+      expect(text).toContain("unescaped parentheses");
+      expect(text).toContain("For explicitly NSFW scenes");
+      expect(text).toContain("For explicit NSFW scenes");
+      expect(text).not.toContain("If the protocol for this image includes a negative key");
       // 「成年人」是 Comfy 专属成年自查条款的标记词;破限词(NVWA 核心)自身就含这个词,
       // 故只查后端规范与思维链(messages[0] 恒为破限词)。
-      expect(backendSpecAndThinking(nai45)).not.toContain('成年人');
+      expect(backendSpecAndThinking(nai45)).not.toContain("adult");
       // NAI 侧用户没有白痘问题,不引入这条禁令。
-      expect(text).not.toContain('白皙肤色词');
-      expect(text).not.toContain('白皙词一律禁止');
+      expect(text).not.toContain("No image includes light-skin terms");
+      expect(text).not.toContain("Never use pale skin, white skin, fair skin");
 
       // NAI V5:身份 tag 落点是 characters[].tag 首位;NSFW 按 Base/角色块分工;
       // contentRule 明令禁止 negative tags,不该有 negative 条件自查。
       activeNaiPlan().model = 'nai-diffusion-5-full';
       const nai5 = await buildAutoTagMessages(context(), 1, options, null);
       text = nai5.map(m => m.content).join('\n');
-      expect(text).toContain('身份 tag 必须写进档案');
-      expect(text).toContain('每个同人角色的身份 tag 都逐字照抄自档案 fandom 字段');
-      expect(text).toContain('若正文明确为显式 NSFW 场景');
-      expect(text).toContain('若本图是显式 NSFW 场景');
-      expect(text).not.toContain('若本图协议含 negative 键');
-      expect(backendSpecAndThinking(nai5)).not.toContain('成年人');
-      expect(text).not.toContain('白皙肤色词');
+      expect(text).toContain("Store it in fields.fandom");
+      expect(text).toContain("Every fan-work identity tag matches the profile fandom verbatim");
+      expect(text).toContain("For explicitly NSFW scenes");
+      expect(text).toContain("For explicit NSFW scenes");
+      expect(text).not.toContain("If the protocol for this image includes a negative key");
+      expect(backendSpecAndThinking(nai5)).not.toContain("adult");
+      expect(text).not.toContain("No image includes light-skin terms");
     } finally {
       settings.defaultBackend = oldBackend;
       activeNaiPlan().model = oldModel;
@@ -541,27 +541,27 @@ describe('auto tag prompt', () => {
       }
 
       // 取而代之的是 Base 块 + 每角色块。
-      expect(text).toContain('■ P<编号>｜Base');
-      expect(text).toContain('■ P<编号>｜<角色名或正文指称>');
+      expect(text).toContain("■ P<number>｜Base");
+      expect(text).toContain("■ P<number>｜<character name or description from the story>");
       // 角色块按取景框、不按档案:块名允许正文指称,固定外貌槽给【一次性】留了合法填法。
       // 旧口径「照抄库中/刚建档的字段」是唯一来源,无名角色在这个槽位上无路可走——
       // 于是模型宁可放弃画面(见「无名角色入画」问题文档),这条钉死不再回流。
-      expect(text).toContain('【一次性】角色用正文的指称原词作块名');
-      expect(text).toContain('【一次性】按世界观一次性补全');
-      expect(text).toContain('不要用邻接绑定');
-      expect(text).toContain('Base 块与角色块的分工是硬边界');
-      expect(text).toContain('落 JSON 时进他自己的 characters[].tag');
+      expect(text).toContain("exact term for 【One-off】 characters");
+      expect(text).toContain("For 【One-off】 fill in appearance in one pass to suit the world");
+      expect(text).toContain("Do not use adjacency binding");
+      expect(text).toContain("Keep Base and character blocks strictly separate");
+      expect(text).toContain("corresponding character block and its characters[].tag");
       // 单人画面没有多人互动:核心互动槽写 "-",唯一角色的动作进他角色块的个人动作——
       // 旧口径让单人接触点写进 Base 槽,与「个人动作只进角色块」的分工规则直接打架。
-      expect(text).toContain('单人画面本槽写 "-"');
-      expect(text).not.toContain('单人画面写该角色与场景/道具的接触点');
+      expect(text).toContain("For one person write \"-\"");
+      expect(text).not.toContain("for one person describe contact with the scene");
       // 第三层逐槽点名核对:实跑里模型把环境光丢了、自查却声称「覆盖了全部槽位」。
       // 点名清单必须含多人画面的核心互动——只在单人画面才允许 "-" 跳过。
-      expect(text).toContain('逐槽核对过');
-      expect(text).toContain('环境光不许漏');
-      expect(text).toContain('多人画面的核心互动');
+      expect(text).toContain("Check each Base tag for count");
+      expect(text).toContain("Include at least one concrete light source");
+      expect(text).toContain("any shared core interaction");
       // 服装视觉指纹与协议形态无关,三份思维链都要保住。
-      expect(text).toContain('槽位里不许退回 school uniform、dress、pantyhose 这种笼统孤立词');
+      expect(text).toContain("Avoid isolated generic terms such as school uniform, dress and pantyhose");
     } finally {
       settings.defaultBackend = oldBackend;
       activeNaiPlan().model = oldModel;
@@ -591,28 +591,28 @@ describe('auto tag prompt', () => {
       const text = messages.map(m => m.content).join('\n');
 
       // ① 第一层 B 清点「谁在场」而不是「谁有档案」,并逐人标出三类身份。
-      expect(text).toContain('逐个列出实际在场的**全部**角色');
-      expect(text).toContain('清点的是「谁在场」，不是「谁有档案」');
-      expect(text).toContain('【一次性】');
-      expect(text).not.toContain('逐个列出实际在场且有名有姓的角色');
+      expect(text).toContain("list **everyone** physically present");
+      expect(text).toContain("Inventory everyone present regardless of profile status");
+      expect(text).toContain("【One-off】");
+      expect(text).not.toContain("list each named character actually present");
 
       // ② 二选一 → 三选一。只改名单不改自查,那人会以合法身份上册、却在最后一关被
       // 自己判死刑(「每个在场正式角色必须二选一」他两条都占不上)。
-      expect(text).toContain('每个在场角色都能三选一');
-      expect(text).not.toContain('每个在场正式角色都能二选一');
+      expect(text).toContain("For each person present, identify a matching entry");
+      expect(text).not.toContain("Every formal character present has exactly one of two");
 
       // 缺档不能否决核心互动;排除无关在场者仍是合法取景。
-      expect(text).toContain('建档资格与入画资格是两回事');
-      expect(text).toContain('不得仅因缺档案放弃画面、改选瞬间或裁掉他');
+      expect(text).toContain("Registration and inclusion in the frame are separate decisions");
+      expect(text).toContain("Never abandon the image, choose another moment or crop them out solely because they lack a profile");
 
       // 个体/人群只决定入画后的落位,不决定是否值得入画。
-      expect(text).toContain('拿不准是个体还是一团时按一团处理');
+      expect(text).toContain("When unsure whether to treat them as individuals or a group, use a group");
       expect(text).toContain('People the story treats as a mass rather than as individuals');
       expect(text).toContain('leave them in Base');
 
       // 编人名是有毒的:name 会随 <characters> 落进正文,而 cleanHistoryText 保留
       // bbi_image,下一楼原样读回——一个假人名与真档案无法区分,会被误建档。
-      expect(text).toContain('绝不为他编造人名');
+      expect(text).toContain("never invent a name");
       expect(text).toContain('Never invent a personal name for them');
 
       // Name consistency 原本是普世律,模型把「没有真名」读成「没有合法名」。
@@ -626,7 +626,7 @@ describe('auto tag prompt', () => {
 
       // C 段连坐:名单放宽后,不排除【一次性】会让模型给一次性对手维护服装时间线——
       // 白烧 token,更糟的是强化「他是正经角色」的暗示,反过来诱发建档。
-      expect(text).toContain('【一次性】角色不在本段占行');
+      expect(text).toContain("Skip 【One-off】 characters here");
 
       // 示例本身曾是反面教材:Base 写 2girls 却只给一条 Character Prompt,
       // 正好演示了「另一个人没有落位」。示例必须演示要求的行为。
@@ -657,28 +657,28 @@ describe('auto tag prompt', () => {
         settings.defaultBackend = 'nai';
         activeNaiPlan().model = model;
         const messages = await buildAutoTagMessages(context(), 1, options, null);
-        const contract = messages.find(m => m.content.startsWith('你是严谨的剧情画面规划'))!.content;
-        const thinking = messages.find(m => m.content.startsWith('【输出前思考清单】'))!.content;
+        const contract = messages.find(m => m.content.startsWith("You are a meticulous scene planner"))!.content;
+        const thinking = messages.find(m => m.content.startsWith("【Pre-output checklist】"))!.content;
         const spec = messages.find(m => m.content.startsWith('[NovelAI'))!.content;
-        const selection = thinking.split('E. 选段\n')[1].split('第二层｜')[0];
+        const selection = thinking.split('E. Scene selection\n')[1].split('Layer two |')[0];
 
-        expect(contract).toContain('优先表现正文中玩家主角和主要角色的表情、状态、行动及关系');
-        expect(contract).toContain('主要角色单独出镜同样成立');
-        expect(contract).toContain('不得把不在场者加入画面');
-        expect(contract).toContain('主要角色依据设定与剧情判断，不等同于所有已建档角色');
-        expect(contract).toContain('仅仅在场不构成入画理由');
+        expect(contract).toContain("Prioritize expressions, states, actions and relationships of the player protagonist and main characters");
+        expect(contract).toContain("The main character can appear alone");
+        expect(contract).toContain("Never add absent people");
+        expect(contract).toContain("Registration alone does not make a character a lead");
+        expect(contract).toContain("Mere presence is insufficient reason for inclusion");
         expect(contract).toContain('Anonymous crowds visible in the frame remain in Base');
         // 规范与思维链统一指向任务协议的出场角色策略,避免与非 auto 策略冲突
-        expect(selection).toContain('严格按任务协议的出场角色策略执行');
-        expect(selection).toContain('不以有无档案或是否有名字给候选加减分');
-        expect(selection).toContain('先确定本图要突出的主体与核心互动，再按出场角色策略决定谁入镜');
-        expect(selection).toContain('若人群本身承载核心互动则保留');
-        expect(thinking).toContain('清点名单不是入画名单');
-        expect(thinking).toContain('每个本图可见的个体角色各写一块');
-        expect(thinking).toContain('入画时才在他自己的角色块里补外貌');
-        expect(thinking).toContain('画面遵守任务协议的出场角色策略并保持 E 段选定的主体和核心互动');
-        expect(thinking).not.toContain('每个在场角色各');
-        expect(thinking).not.toContain('入画资格只看正文是否写他在场');
+        expect(selection).toContain("cast policy for framing, off-camera roles and compositional emphasis");
+        expect(selection).toContain("Give no advantage or penalty for having a profile or name");
+        expect(selection).toContain("Determine the subject and core interaction first. Apply the cast policy to decide who appears");
+        expect(selection).toContain("unless it carries the core interaction");
+        expect(thinking).toContain("Section E chooses the cast by subject and core interaction");
+        expect(thinking).toContain("one block per visible individual");
+        expect(thinking).toContain("supplying appearance in their own block only if visible");
+        expect(thinking).toContain("preserve the subject and core interaction chosen in E");
+        expect(thinking).not.toContain("one block for everyone present");
+        expect(thinking).not.toContain("framing depends only on presence");
         expect(spec).toContain('Only include them when the chosen frame needs the crowd');
         expect(spec).toContain('Decide who appears in frame according to the cast strategy in the task contract');
         expect(spec).toContain('Keep an unnamed participant when needed to show the core interaction');
@@ -749,19 +749,19 @@ describe('auto tag prompt', () => {
       const messages = await buildAutoTagMessages(context(), 1, options, null);
       const text = messages.map(m => m.content).join('\n');
 
-      expect(text).toContain('多人画面（两人及以上）额外规则');
+      expect(text).toContain("Additional rules for two or more people");
       expect(text).toContain('white dress on green hair girl');
       expect(text).toContain('petite on silver hair girl');
       expect(text).toContain('black hair girl smiling, silver hair girl looking at another');
       expect(text).toContain('dark trousers on black hair boy');
       // 示例是规则的靠山:只有条文没有示例时模型照抄不到写法。
-      expect(text).toContain('多人 tag 示例');
+      expect(text).toContain("Example for multiple people");
       // NAI 不吃 ComfyUI 的权重括号转义,那条不该跟着复制过来。
-      expect(text).not.toContain('ComfyUI 会把未转义圆括号当作权重语法');
+      expect(text).not.toContain("ComfyUI interprets unescaped parentheses");
       // 排序统一到「构图紧跟人数」口径:与 Comfy 一致,也与多人规则原文一致;
       // 旧的「镜头构图放末尾」排序表和示例曾与此自相矛盾。
-      expect(text).toContain('人数/主体 → 镜头构图 → 外貌');
-      expect(text).not.toContain('场景 → 光线氛围 → 镜头构图');
+      expect(text).toContain("count/subject → camera and composition → appearance");
+      expect(text).not.toContain("setting → lighting and mood → camera");
       expect(text).toContain('2girls, medium shot, long hair');
       expect(text).not.toContain('park, sunset, medium shot');
       // 视线词表笔误:eyes closed 是 closed eyes 的别名,同 tag 两种词序不该并列。
@@ -788,10 +788,10 @@ describe('auto tag prompt', () => {
     // 示例改用实际外貌串;@占位符已撤回(见 charAnchors.ts 文件头)
     expect(messages.some(m => m.content.includes('"tag":"1girl, long silver hair, red eyes, white dress"'))).toBe(true);
     expect(messages.some(m => m.content.includes('@小雪'))).toBe(false);
-    expect(messages.some(m => m.content.includes('系统会替换成库中最新 tag'))).toBe(false);
+    expect(messages.some(m => m.content.includes("the system replaces it with the latest tags"))).toBe(false);
     // 照抄库中字段 + 一张图只写一遍,是本次回退的两条核心措辞
-    expect(messages.some(m => m.content.includes('照抄库中/刚建档的字段值'))).toBe(true);
-    expect(messages.some(m => m.content.includes('只写一遍'))).toBe(true);
+    expect(messages.some(m => m.content.includes("copy the stored or newly registered field values verbatim"))).toBe(true);
+    expect(messages.some(m => m.content.includes("Write each fixed appearance only once per image"))).toBe(true);
     expect(messages[messages.length - 1].content).toContain(library);
     expect(messages[messages.length - 1].content).not.toContain('currently empty');
   });
@@ -810,7 +810,7 @@ describe('auto tag prompt', () => {
 
     // 档案会在之后每张图被照抄,姿势/场景混进字段会让角色永远保持那个姿势
     expect(messages.some(m => m.content.includes('lying on carpet'))).toBe(true);
-    expect(messages.some(m => m.content.includes('长期不变的身体特征'))).toBe(true);
+    expect(messages.some(m => m.content.includes("lasting physical traits"))).toBe(true);
   });
 
   it('keeps first-appearance profiling enabled when BaiBai Book memory exists', async () => {
@@ -834,8 +834,8 @@ describe('auto tag prompt', () => {
       },
     );
 
-    expect(messages.some(message => message.content.includes('首次出场就必须'))).toBe(true);
-    expect(messages.some(message => message.content.includes('柏宝书本次未提供'))).toBe(false);
+    expect(messages.some(message => message.content.includes("register them at their first appearance"))).toBe(true);
+    expect(messages.some(message => message.content.includes("BaiBai Book supplied none"))).toBe(false);
   });
 
   it('uses the dedicated NAI V5 Base and Character Prompt contract', async () => {
@@ -890,14 +890,14 @@ describe('auto tag prompt', () => {
         settings.defaultBackend = backend;
         if (backend === 'nai') activeNaiPlan().model = 'nai-diffusion-4-full';
         const messages = await buildAutoTagMessages(context(), 1, options, null);
-        const spec = messages.find(m => m.content.includes('从重要到次要排列'));
-        expect(spec?.content).toContain('动作姿态 → 表情视线 → 场景');
-        expect(spec?.content).toContain('表情与视线每张图都要写，不得省略');
-        expect(spec?.content).toContain('判断为面无表情时也要显式写 expressionless');
+        const spec = messages.find(m => m.content.includes('action and pose → expression and gaze'));
+        expect(spec?.content).toContain("action and pose → expression and gaze → setting");
+        expect(spec?.content).toContain(backend === 'nai' ? 'Include expression and gaze in every image' : 'Every image must include both expression and gaze');
+        expect(spec?.content).toContain(backend === 'nai' ? 'For a blank face, explicitly include expressionless' : 'explicitly write expressionless');
         // 首轮实跑漏出 gentle smile / shy expression / neutral curious expression
         // 这类非 danbooru 词组:槽位填对了,转 tag 时原样直译。规范里要给限定词表。
-        expect(spec?.content).toContain('必须使用模型认识的标准 danbooru 词，不得自创描述性词组');
-        expect(spec?.content).toContain('gentle smile 写 smile，shy expression 写 blush');
+        expect(spec?.content).toContain(backend === 'nai' ? 'Use recognized standard Danbooru tags and avoid invented descriptive phrases' : 'Use standard Danbooru terms the model recognizes. Do not invent descriptive phrases');
+        expect(spec?.content).toContain("smile for gentle smile and blush for shy expression");
         expect(spec?.content).toContain('puffy cheeks');
       }
     } finally {
@@ -922,21 +922,21 @@ describe('auto tag prompt', () => {
     try {
       settings.defaultBackend = 'comfyui';
       const messages = await buildAutoTagMessages(context(), 1, options, null);
-      const spec = messages.find(m => m.content.includes('多人画面（两人及以上）额外规则'));
-      expect(spec?.content).toContain('表情与视线同样是**每人各一份、必须绑定**的特征');
-      expect(spec?.content).toContain('另一人变成默认木脸');
-      expect(spec?.content).toContain('两人表情或视线恰好相同时也各写一份带称谓的');
-      expect(spec?.content).toContain('体型词（petite、tall、muscular 等）不是锚点，必须绑定到具体角色');
+      const spec = messages.find(m => m.content.includes("one set per person, explicitly bound"));
+      expect(spec?.content).toContain("Expression and gaze also require **one set per person, explicitly bound**");
+      expect(spec?.content).toContain("leaving the other with a default blank face");
+      expect(spec?.content).toContain("Even when both share an expression or gaze, write it separately");
+      expect(spec?.content).toContain("Build descriptors (petite, tall, muscular, etc.) are not identifying anchors. Bind them to a specific character");
       // 规则没有示例撑腰就是空话:实跑里模型照着示例串抄结构,petite/loli 仍然裸写。
       expect(spec?.content).toContain('petite on silver hair girl');
       // 发色瞳色是绑定锚点,裸列才对——不能被上一条误伤成 black hair on black hair girl。
-      expect(spec?.content).toContain('发色、瞳色本身是用来指认角色的锚点，照常裸列即可');
+      expect(spec?.content).toContain("Hair and eye colors themselves identify the character. List them directly");
       // 瘦身时删掉「不许退回笼统词」当轮就复发:tag 里裸写 school uniform +
       // black opaque pantyhose,男孩的 white shirt/dark pants 干脆没进 tag。
-      expect(spec?.content).toContain('同类不同款的服装尤其要绑定，不能靠一个统称糊过去');
+      expect(spec?.content).toContain("outfits belong to the same category but have different designs. A generic term is insufficient");
       expect(spec?.content).toContain('dark pleated skirt on green hair girl');
       expect(spec?.content).toContain('white shirt on black hair boy');
-      expect(spec?.content).toContain('会让模型把裙子套到男生身上');
+      expect(spec?.content).toContain("put the skirt on the boy");
       // 示例串要真的示范绑定写法,否则模型照着旧示例抄裸 tag。
       expect(spec?.content).toContain('black hair girl smile, black hair girl looking at viewer');
       expect(spec?.content).toContain('silver hair girl blush, silver hair girl looking away');
@@ -957,27 +957,27 @@ describe('auto tag prompt', () => {
       prompts: prompts(),
     };
     const messages = await buildAutoTagMessages(context(), 1, options, null);
-    const thinkingMsg = messages.find(m => m.content.includes('输出前思考清单'));
-    expect(thinkingMsg?.content).toContain('不写中文感受也不自创词组（想写「温柔地笑」就填 smile）');
-    expect(thinkingMsg?.content).toContain('多人画面每人各填一份');
-    expect(thinkingMsg?.content).toContain('另一人变成默认木脸');
+    const thinkingMsg = messages.find(m => m.content.includes("Pre-output checklist"));
+    expect(thinkingMsg?.content).toContain("Do not substitute descriptions of feelings or invent phrases. For “smiling gently”, enter smile");
+    expect(thinkingMsg?.content).toContain("For multiple people, give each person their own pair");
+    expect(thinkingMsg?.content).toContain("leaves the other with a default blank face");
     // 连着两轮实跑都没照抄 ■ 格式,但七个槽位一项没漏——防漏的目的已达成,
     // 形状不是目的。故意不钉「■ 单独成行」这类形态断言,只钉槽位齐全。
-    expect(thinkingMsg?.content).toContain('七个槽位一个都不能少');
+    expect(thinkingMsg?.content).toContain("include all seven fields");
     // 摇摆的可执行判据:抽象的「别反复权衡」模型每次都觉得自己没在权衡。
-    expect(thinkingMsg?.content).toContain('同一个字段在整个 <thinking> 里只准出现一次取值');
+    expect(thinkingMsg?.content).toContain("Each field may take only one value throughout <thinking>");
     // 不写推演过程的约束保留,但不设字数硬上限——上限会逼着模型为多图多人场景压缩建档判断。
-    expect(thinkingMsg?.content).not.toContain('800 字');
-    expect(thinkingMsg?.content).toContain('带问号的自问');
-    expect(thinkingMsg?.content).toContain('并列候选');
+    expect(thinkingMsg?.content).not.toContain("800 words");
+    expect(thinkingMsg?.content).toContain("questions to yourself");
+    expect(thinkingMsg?.content).toContain("alternatives side by side");
     // 第三层曾自称「落成 tag」,与「不要预写 tag 串」直接打架,实跑里 tag 被写了四遍。
-    expect(thinkingMsg?.content).toContain('第三层｜落笔前自查');
+    expect(thinkingMsg?.content).toContain("Layer 3 | Final checks before writing");
     // 上一版只禁「完整 tag/nl 串」,模型钻空子改成在 thinking 里预写整个 JSON 对象
     // (末尾一句 "JSON:" 加一份完整答案),白烧约 800 token。措辞要覆盖 JSON 本身。
-    expect(thinkingMsg?.content).toContain('不写完整 tag 串、不写完整 nl 句、更不要写出 JSON 对象');
-    expect(thinkingMsg?.content).toContain('答案只在 </thinking> 之后出现一次');
-    expect(thinkingMsg?.content).not.toContain('第三层｜落成 tag 并自查');
-    expect(thinkingMsg?.content).not.toContain('逐条转成 tag/nl');
+    expect(thinkingMsg?.content).toContain("Do not write a full tag string, complete nl sentences, JSON objects");
+    expect(thinkingMsg?.content).toContain("The answer appears once, after </thinking>");
+    expect(thinkingMsg?.content).not.toContain("Layer 3 | Write tags and check");
+    expect(thinkingMsg?.content).not.toContain("convert each item to tag/nl");
   });
 
   it('requests per-image negative tags only when the ComfyUI workflow uses %negative_prompt%', async () => {
@@ -1005,17 +1005,17 @@ describe('auto tag prompt', () => {
       const messages = await buildAutoTagMessages(context(), 1, options, null);
 
       expect(messages.some(message => message.content.includes('"negative":"extra people'))).toBe(true);
-      expect(messages.some(message => message.content.includes('禁止输出通用质量、画质、审美或技术性负面词'))).toBe(true);
-      expect(messages.some(message => message.content.includes('worst quality、low quality、blurry'))).toBe(true);
-      expect(messages.some(message => message.content.includes('工作流里已有的通用质量负面词'))).toBe(false);
-      expect(messages.some(message => message.content.includes('不得使用 @角色占位符'))).toBe(true);
+      expect(messages.some(message => message.content.includes("Never include generic quality, image quality, aesthetic or technical negatives"))).toBe(true);
+      expect(messages.some(message => message.content.includes('worst quality, low quality, blurry'))).toBe(true);
+      expect(messages.some(message => message.content.includes("generic negative tags already in the workflow"))).toBe(false);
+      expect(messages.some(message => message.content.includes("Do not list anything you want to see or use @character placeholders"))).toBe(true);
       // 实跑里模型给下雨的正文配了 "negative":"rain, umbrella",反而抵消了 tag 的 wet asphalt。
-      expect(messages.some(message => message.content.includes('negative 里绝不能出现正文已明确成立的事实'))).toBe(true);
-      expect(messages.some(message => message.content.includes('正文写了在下雨'))).toBe(true);
+      expect(messages.some(message => message.content.includes("Never negate an established fact from the text"))).toBe(true);
+      expect(messages.some(message => message.content.includes("If the text describes rain"))).toBe(true);
       // 复发一次:nl 自己写了 drizzle,negative 仍填 rain。禁令必须覆盖「否定自己刚写的内容」。
-      expect(messages.some(message => message.content.includes('也不能否定你自己刚写进本图 tag/nl 的任何东西'))).toBe(true);
-      expect(messages.some(message => message.content.includes('写完 negative 逐词回看本图的 tag 与 nl'))).toBe(true);
-      expect(messages.some(message => message.content.includes('空的 negative 永远比抵消正文的 negative 安全'))).toBe(true);
+      expect(messages.some(message => message.content.includes("or anything you just wrote in tag/nl for this image"))).toBe(true);
+      expect(messages.some(message => message.content.includes("Check every negative term against the image tag and nl"))).toBe(true);
+      expect(messages.some(message => message.content.includes("When unsure, leave negative empty. That is always safer than contradicting the text"))).toBe(true);
     } finally {
       settings.defaultBackend = oldBackend;
       preset.workflow = oldWorkflow;
@@ -1139,9 +1139,9 @@ describe('NAI「生成自然语言」开关与渠道画幅锁', () => {
     };
   }
 
-  const CONTRACT_MARK = '你是严谨的剧情画面规划与生图提示词编写员';
+  const CONTRACT_MARK = "You are a meticulous scene planner and image prompt writer";
   const NAI_SPEC_MARK = '[NovelAI 4.5/V5 Prompt Specification]';
-  const THINKING_MARK = '输出前思考清单';
+  const THINKING_MARK = "Pre-output checklist";
 
   function pick(messages: { content: string }[], mark: string): string {
     const found = messages.find(m => m.content.includes(mark));
@@ -1164,7 +1164,7 @@ describe('NAI「生成自然语言」开关与渠道画幅锁', () => {
 
         // 示例 JSON 里一个 nl 键都不留:模型照抄示例的倾向比照读规则强得多
         expect(contract).not.toContain('"nl"');
-        expect(contract).toContain('"characters":[{"name":"小雪"');
+        expect(contract).toContain('"characters":[{"name":"Xiaoxue"');
         expect(contract).toContain('This output is tag-only');
         expect(contract).toContain('name and tag are both required');
         // 建档也不再要 nl —— runner 验收同一口径(profile.nl),否则会为不存在的要求白耗重试
@@ -1175,8 +1175,8 @@ describe('NAI「生成自然语言」开关与渠道画幅锁', () => {
         expect(spec).toContain('{"name":"...","tag":"..."}');
         expect(spec).not.toContain('"nl":');
         expect(spec).not.toContain('Save adjectival nuance for nl');
-        expect(thinking).toContain('本次只写 tag');
-        expect(thinking).not.toContain('不写完整 nl 句');
+        expect(thinking).toContain("Use tags only");
+        expect(thinking).not.toContain("no full nl sentence");
         // 多角色提示词本身不受开关影响:关的只是 nl,characters[] 照样要
         expect(thinking).toContain('characters[]');
 
@@ -1187,9 +1187,9 @@ describe('NAI「生成自然语言」开关与渠道画幅锁', () => {
         expect(on).toContain('"nl":"A girl stands in a classroom');
         expect(on).toContain('Save adjectival nuance for nl.');
         expect(on).toContain('every field:"new" change must include a non-empty nl');
-        expect(on).toContain('不写完整 nl 句');
+        expect(on).toContain("no full nl sentence");
         expect(on).not.toContain('This output is tag-only');
-        expect(on).not.toContain('本次只写 tag');
+        expect(on).not.toContain("Use tags only");
       } finally {
         state.restore();
       }
@@ -1268,7 +1268,7 @@ describe('NAI「生成自然语言」开关与渠道画幅锁', () => {
       settings.nai.activePlanId = planB.id;
       text = (await buildAutoTagMessages(context(), 1, options(), null)).map(m => m.content).join('\n');
       expect(text).toContain('NAI-PLAN-B-SPEC');
-      expect(text).toContain('输出前思考清单');
+      expect(text).toContain("Pre-output checklist");
       expect(text).not.toContain('NAI-PLAN-A-SPEC');
       expect(text).not.toContain('NAI-PLAN-A-THINK');
     } finally {
@@ -1287,10 +1287,10 @@ describe('NAI「生成自然语言」开关与渠道画幅锁', () => {
       activeNaiPlan().model = 'nai-diffusion-4-5-full';
       activeNaiPlan().orientationLock = 'landscape';
       const contract = pick(await buildAutoTagMessages(context(), 1, options(), null), CONTRACT_MARK);
-      expect(contract).toContain('锁定为横图，每张图都填 "landscape"');
-      expect(contract).toContain('判据本次不适用');
+      expect(contract).toContain("Set every image to \"landscape\"");
+      expect(contract).toContain("ignore the backend criteria");
       expect(contract).toContain('"size":"landscape"}],"changes":[]}');
-      expect(contract).not.toContain('拿不准就填 "portrait"');
+      expect(contract).not.toContain("When unsure, choose \"portrait\"");
     } finally {
       state.restore();
     }
@@ -1303,13 +1303,13 @@ describe('NAI「生成自然语言」开关与渠道画幅锁', () => {
       activeNaiPlan().orientationLock = 'landscape';
       state.preset.orientationLock = 'portrait';
       let contract = pick(await buildAutoTagMessages(context(), 1, options(), null), CONTRACT_MARK);
-      expect(contract).toContain('锁定为竖图，每张图都填 "portrait"');
+      expect(contract).toContain("Set every image to \"portrait\"");
       expect(contract).toContain('"size":"portrait"}],"changes":[]}');
 
       state.preset.orientationLock = 'auto';
       contract = pick(await buildAutoTagMessages(context(), 1, options(), null), CONTRACT_MARK);
-      expect(contract).toContain('拿不准就填 "portrait"');
-      expect(contract).not.toContain('已由用户在渠道设置里锁定');
+      expect(contract).toContain("When unsure, choose \"portrait\"");
+      expect(contract).not.toContain("The user locked size");
     } finally {
       state.restore();
     }
@@ -1353,6 +1353,7 @@ describe('NAI「生成自然语言」开关与渠道画幅锁', () => {
       state.preset.orientationLock = 'landscape';
       state.preset.castMode = 'pair';
       expect(autoTagProfile()).toEqual({
+        formats: { tags: true, nl: true, json: false, bbox: false },
         naiCharPrompts: false,
         nl: true,
         lockedSize: 'landscape',
@@ -1364,6 +1365,7 @@ describe('NAI「生成自然语言」开关与渠道画幅锁', () => {
       state.preset.orientationLock = 'auto';
       state.preset.castMode = 'auto';
       expect(autoTagProfile()).toEqual({
+        formats: { tags: true, nl: false, json: false, bbox: false },
         naiCharPrompts: false,
         nl: false,
         lockedSize: null,
@@ -1388,24 +1390,24 @@ describe('NAI「生成自然语言」开关与渠道画幅锁', () => {
       expect(autoTagProfile()).toMatchObject({ comic: true, nl: false });
 
       const all = (await buildAutoTagMessages(context(), 1, options(), null)).map(m => m.content).join('\n');
-      expect(all).toContain('你是严谨的漫画分镜师');
+      expect(all).toContain("You are a meticulous comic storyboard artist");
       expect(all).not.toContain(CONTRACT_MARK);
       expect(all).toContain('"pages":[{"position":"P3"');
       // 精选改编而非全覆盖:「从头到尾、不跳过」曾让两千字一楼画出 7 页
-      expect(all).toContain('精选改编');
-      expect(all).not.toContain('不跳过中间剧情');
+      expect(all).toContain("Select only plot-driving events");
+      expect(all).not.toContain("Do not skip any events");
       // 插画协议的张数区间与 nl 一个都不能漏进来
-      expect(all).not.toContain('images 数量必须');
+      expect(all).not.toContain("images must contain");
       expect(all).not.toContain('"nl":');
-      expect(all).toContain('【MOSS 漫画规范】');
-      expect(all).toContain('逐页分镜');
+      expect(all).toContain("【MOSS Comic Guidelines】");
+      expect(all).toContain("Storyboard by page");
       // 建档口径与插画共用
-      expect(all).toContain('建档先于画图');
+      expect(all).toContain("Register before drawing");
 
       state.preset.orientationLock = 'landscape';
       const locked = (await buildAutoTagMessages(context(), 1, options(), null)).map(m => m.content).join('\n');
       expect(locked).toContain('"size":"landscape"');
-      expect(locked).toContain('锁定为横页');
+      expect(locked).toContain("Set every page to \"landscape\"");
     } finally {
       state.preset.kind = savedKind;
       state.preset.promptSetId = savedSet;
@@ -1440,19 +1442,19 @@ describe('NAI「生成自然语言」开关与渠道画幅锁', () => {
 
     expect(prompt).not.toContain('不应出现的插件破限');
     expect(prompt).not.toContain('不应重复装配的角色卡');
-    expect(prompt).not.toContain('停止角色扮演');
+    expect(prompt).not.toContain("Stop roleplay");
     expect(prompt).not.toContain('<blend>');
     expect(prompt).toContain('COMPANION ILLUSTRATION METADATA MODE');
-    expect(prompt).toContain('完整沿用当前预设中的虚构创作身份');
+    expect(prompt).toContain("Retain the current preset’s fictional creative identity");
     expect(prompt).toContain('<readonly_story_source>');
-    expect(prompt).toContain('你是严谨的剧情画面规划与生图提示词编写员');
+    expect(prompt).toContain("You are a meticulous scene planner and image prompt writer");
     expect(prompt).toContain('之前 AI 楼');
     expect(prompt).toContain('中间用户楼');
     expect(prompt).toContain('目标正文 ⟦P1⟧');
     expect(messages.slice(0, -1).every(m => m.role === 'system')).toBe(true);
     expect(lastMessage.role).toBe('user');
-    expect(lastMessage.content).toContain('不续写故事');
-    expect(lastMessage.content).toContain('仅针对上方「目标正文」');
+    expect(lastMessage.content).toContain("Do not continue the story");
+    expect(lastMessage.content).toContain("only to the target text above");
     expect(lastMessage.content).toContain('"images"');
 
     const wiPrompts = buildPresetWorldInfoScanPrompts(ctx, 2, opts.contextMessages);
@@ -1469,12 +1471,12 @@ describe('NAI「生成自然语言」开关与渠道画幅锁', () => {
     )
       .map(m => m.content)
       .join('\n');
-    expect(all).toContain('images 必须恰好 2 张');
-    expect(all).toContain('原样照抄【用户指定画面】');
-    expect(all).toContain('【用户指定画面】');
+    expect(all).toContain("images must contain exactly 2 images");
+    expect(all).toContain("copy the exact P number specified for that group in 【User-selected scenes】");
+    expect(all).toContain("【User-selected scenes】");
     // 整楼口径的区间与「可以返回空数组」一条都不能漏进来:用户点名要画,模型不能交白卷
-    expect(all).not.toContain('images 数量必须在');
-    expect(all).not.toContain('可以返回空数组');
+    expect(all).not.toContain("images must contain between");
+    expect(all).not.toContain("You may return an empty array");
   });
 
   it('选段生成 + 漫画:页数恰好等于组数,每页只改编本组', async () => {
@@ -1490,10 +1492,10 @@ describe('NAI「生成自然语言」开关与渠道画幅锁', () => {
       )
         .map(m => m.content)
         .join('\n');
-      expect(all).toContain('pages 必须恰好 3 页');
-      expect(all).toContain('每页只改编本组段落');
-      expect(all).toContain('每页的 position 必须原样照抄');
-      expect(all).not.toContain('一楼正文通常 1～2 页就够');
+      expect(all).toContain("pages must contain exactly 3 pages");
+      expect(all).toContain("Adapt only the passages in each group on its page");
+      expect(all).toContain("For each page, copy the exact P number");
+      expect(all).not.toContain("One message usually needs only 1–2 pages");
     } finally {
       state.preset.kind = savedKind;
       state.preset.promptSetId = savedSet;
@@ -1511,13 +1513,13 @@ describe('NAI「生成自然语言」开关与渠道画幅锁', () => {
       let all = (await buildAutoTagMessages(context(), 1, options(), null)).map(m => m.content).join('\n');
       expect(all).toContain('Cinematic Framing');
       expect(all).toContain('dutch angle');
-      expect(all).toContain('机位与构图');
+      expect(all).toContain("Camera and composition");
 
       activeNaiPlan().promptSetId = BUILTIN_NAI_NSFW_ID;
       all = (await buildAutoTagMessages(context(), 1, options(), null)).map(m => m.content).join('\n');
       expect(all).toContain('Sensual & Explicit Focus');
       expect(all).toContain('anti-euphemism');
-      expect(all).toContain('涩图特化');
+      expect(all).toContain("Sensual & Explicit Focus");
 
       // 从 NAI 涩图特化派生自定义条目,只改规范、思维链留空 → 思维链精准回落涩图特化内置而非标准默认
       const forkedNai = {
@@ -1529,19 +1531,19 @@ describe('NAI「生成自然语言」开关与渠道画幅锁', () => {
       activeNaiPlan().promptSetId = forkedNai.id;
       all = (await buildAutoTagMessages(context(), 1, options(), null)).map(m => m.content).join('\n');
       expect(all).toContain('CUSTOM-NSFW-SPEC');
-      expect(all).toContain('【输出前思考清单｜涩图特化】');
+      expect(all).toContain("【Pre-output Checklist｜Sensual & Explicit Focus】");
 
       // ComfyUI 电影镜头 + 涩图特化 + baseId 留空回落
       settings.defaultBackend = 'comfyui';
       state.preset.promptSetId = BUILTIN_COMFY_CINEMATIC_ID;
       all = (await buildAutoTagMessages(context(), 1, options(), null)).map(m => m.content).join('\n');
-      expect(all).toContain('【ComfyUI 提示词规范｜电影镜头】');
-      expect(all).toContain('【输出前思考清单｜电影镜头】');
+      expect(all).toContain('【ComfyUI Prompt Specification | Cinematic Shots】');
+      expect(all).toContain('【Pre-output Checklist | Cinematic Shots】');
 
       state.preset.promptSetId = BUILTIN_COMFY_NSFW_ID;
       all = (await buildAutoTagMessages(context(), 1, options(), null)).map(m => m.content).join('\n');
-      expect(all).toContain('【ComfyUI 提示词规范｜涩图特化】');
-      expect(all).toContain('严禁委婉化');
+      expect(all).toContain('【ComfyUI Prompt Specification | NSFW Specialization】');
+      expect(all).toContain('Euphemisms are strictly forbidden');
 
       const forkedComfy = {
         ...newComfyPromptSet('illustration', '我的电影', BUILTIN_COMFY_CINEMATIC_ID),
@@ -1551,7 +1553,7 @@ describe('NAI「生成自然语言」开关与渠道画幅锁', () => {
       settings.comfyui.promptSets = [...settings.comfyui.promptSets, forkedComfy];
       state.preset.promptSetId = forkedComfy.id;
       all = (await buildAutoTagMessages(context(), 1, options(), null)).map(m => m.content).join('\n');
-      expect(all).toContain('【ComfyUI 提示词规范｜电影镜头】');
+      expect(all).toContain('【ComfyUI Prompt Specification | Cinematic Shots】');
       expect(all).toContain('CUSTOM-CINEMATIC-THINK');
     } finally {
       state.restore();
@@ -1570,42 +1572,42 @@ describe('NAI「生成自然语言」开关与渠道画幅锁', () => {
       activeNaiPlan().model = 'nai-diffusion-5-full';
       activeNaiPlan().castMode = 'char-only';
       let contract = pick(await buildAutoTagMessages(ctx, 1, options(), null), CONTRACT_MARK);
-      expect(contract).toContain('【出场策略：仅角色（不含我）】');
-      expect(contract).toContain('玩家主角「阿明」');
-      expect(contract).toContain('主要角色「小雪」');
+      expect(contract).toContain("【Casting: characters only, excluding me】");
+      expect(contract).toContain("player protagonist “阿明”");
+      expect(contract).toContain("main character “小雪”");
       expect(contract).toContain('pov hands');
       expect(contract).toContain('pov crotch');
-      expect(contract).toContain('禁止为镜头外或仅局部出镜者创建 characters[] 角色块');
-      expect(contract).toContain('不要在唯一角色块里写悬空的 source#/target# 标签');
-      expect(contract).not.toContain('若思维链或后端规范中的默认选人习惯与本策略冲突');
-      expect(contract).toContain('不影响 changes 建档');
+      expect(contract).toContain("Never create characters[] blocks for anyone outside the frame or only partially shown");
+      expect(contract).toContain("Do not put unpaired source#/target# tags in the sole character block");
+      expect(contract).not.toContain("if the checklist conflicts with the policy");
+      expect(contract).toContain("does not affect registration in changes");
 
       // ComfyUI user-only:只画玩家,且防穿帮口径为单串人数 tag 而非 characters[]
       settings.defaultBackend = 'comfyui';
       state.preset.castMode = 'user-only';
       contract = pick(await buildAutoTagMessages(ctx, 1, options(), null), CONTRACT_MARK);
-      expect(contract).toContain('【出场策略：仅主角（只画我）】');
-      expect(contract).toContain('玩家主角「阿明」');
-      expect(contract).toContain('也不得把镜头外者的固定外貌写进 tag');
-      expect(contract).not.toContain('characters[] 角色块');
+      expect(contract).toContain("【Casting: protagonist only, just me】");
+      expect(contract).toContain("player protagonist “阿明”");
+      expect(contract).toContain("Never include fixed appearance details for anyone outside the frame in tag");
+      expect(contract).not.toContain("characters[] blocks");
 
       // pair & group
       state.preset.castMode = 'pair';
       contract = pick(await buildAutoTagMessages(ctx, 1, options(), null), CONTRACT_MARK);
-      expect(contract).toContain('【出场策略：双人同框优先】');
-      expect(contract).toContain('玩家主角「阿明」');
-      expect(contract).toContain('主要角色「小雪」');
+      expect(contract).toContain("【Casting: favour two people together】");
+      expect(contract).toContain("player protagonist “阿明”");
+      expect(contract).toContain("main character “小雪”");
 
       state.preset.castMode = 'group';
       contract = pick(await buildAutoTagMessages(ctx, 1, options(), null), CONTRACT_MARK);
-      expect(contract).toContain('【出场策略：群像优先】');
+      expect(contract).toContain("【Casting: favour groups】");
 
       // 群聊时 groupId 非空:不硬贴 name2,提示非玩家角色
       ctx.groupId = 'grp_1';
       state.preset.castMode = 'char-only';
       contract = pick(await buildAutoTagMessages(ctx, 1, options(), null), CONTRACT_MARK);
-      expect(contract).toContain('及其他在场非玩家角色');
-      expect(contract).not.toContain('主要角色「小雪」');
+      expect(contract).toContain("and other non-player characters present");
+      expect(contract).not.toContain("main character “小雪”");
     } finally {
       state.restore();
     }

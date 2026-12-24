@@ -153,27 +153,27 @@ export function groupRangeLabel(group: FocusGroup): string {
  * 哪几组、每组填哪个 P、用户要什么,全在这里。
  */
 export function buildFocusTaskNote(groups: FocusGroup[], comic: boolean): string {
-  const unit = comic ? '页' : '张';
+  const unit = comic ? 'page' : 'image';
   const lines = [
-    '【用户指定画面】',
-    `用户在目标正文里选定了以下 ${groups.length} 组段落。每组恰好画一${unit}${comic ? '漫画' : ''}，按下列顺序输出，不得增减、合并或拆分；每${unit}的 position 原样照抄该组指定的 P 编号：`,
+    '【User-selected scenes】',
+    `The user selected ${groups.length} passage groups. Generate exactly one ${comic ? 'comic page' : 'image'} per group in order. Never add, omit, merge or split groups. For each ${unit} copy the specified P number exactly into position:`,
   ];
   groups.forEach((group, index) => {
-    lines.push(`- 第 ${index + 1} 组：段落 ${groupRangeLabel(group)} → position 填 "${group.anchor.id}"`);
-    if (group.note) lines.push(`  画面要求：${group.note.replace(/\s*[\r\n]+\s*/g, ' ')}`);
+    lines.push(`- Group ${index + 1}, paragraphs ${groupRangeLabel(group)} → position "${group.anchor.id}"`);
+    if (group.note) lines.push(`  Scene request: ${group.note.replace(/\s*[\r\n]+\s*/g, ' ')}`);
   });
   lines.push(
     '',
     comic
-      ? '每页只改编本组段落的剧情；组外的目标正文只作理解剧情、人物状态与服装连续性的依据，不为它们另外画页。'
-      : '每张的画面只从本组段落里取：组内有多段时，选其中最值得画的单一瞬间（有画面要求时按要求选）；组外的目标正文只作理解剧情、人物状态与服装连续性的依据，不为它们另外出图。',
+      ? 'Adapt only the passages within each group into its page. Other passages supply context, character state and clothing continuity only. Do not draw extra pages.'
+      : 'Draw only from this group. Pick the best single moment in the group, following any scene request. The rest of the message supplies context, character state and clothing continuity only. Do not illustrate it separately.',
   );
   if (groups.some(group => group.note)) {
     lines.push(
-      '画面要求是用户本人对这一' + unit + '的指示（构图、视角、角色、服装、氛围等），优先级高于你自己的取景判断，照做；只有它违背输出协议时才忽略。',
+      'The scene request is the user’s instruction for this ' + unit + ', including composition, viewpoint, cast, clothing and atmosphere. Follow it over your own preferences unless it conflicts with the output protocol.',
     );
   }
-  lines.push('角色建档与永久变化检查（changes）仍覆盖整篇目标正文，不限于选定段落。');
+  lines.push('Registration and permanent changes (changes) still cover the entire target message, including unselected paragraphs.');
   return lines.join('\n');
 }
 
@@ -185,8 +185,8 @@ export function buildWholeTaskNote(note: string, comic: boolean): string {
   const text = note.trim().replace(/\s*[\r\n]+\s*/g, ' ');
   if (!text) return '';
   return [
-    '【用户画面要求】',
-    `用户对本楼的${comic ? '漫画' : '插图'}提出了以下要求（可能涉及选哪段剧情、构图、视角、角色、服装、氛围等）。这是用户本人的指示，优先级高于你自己的取景判断，选${comic ? '页' : '图'}与写提示词时照做；只有它违背输出协议时才忽略：`,
+    '【User scene request】',
+    `The user provided these instructions for this message’s ${comic ? 'comic' : 'illustration'}. They take priority over your own preferences for selection, composition, viewpoint, characters, clothing and atmosphere. When choosing the ${comic ? 'page' : 'image'} and writing the prompt, follow them unless they conflict with the output protocol:`,
     text,
   ].join('\n');
 }
@@ -216,7 +216,7 @@ export function assignFocusImages(
   const missing = slots.findIndex(slot => !slot);
   if (missing >= 0) {
     throw new Error(
-      `第 ${missing + 1} 组选段没有对应的${comic ? '漫画页' : '画面'}（要求每组恰好一${comic ? '页' : '张'}，共 ${groups.length} 组）`,
+      `Group ${missing + 1} has no corresponding ${comic ? 'comic page' : 'image'} (expected one ${comic ? 'page' : 'image'} per group across  ${groups.length}  groups)`,
     );
   }
   return slots.map((slot, index) => ({

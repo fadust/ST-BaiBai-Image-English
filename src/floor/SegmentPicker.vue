@@ -53,7 +53,7 @@ const emit = defineEmits<{
 /** 显隐态,初值 false 才有入场动画(同 PromptEditor)。 */
 const open = ref(false);
 
-const unit = computed(() => (props.comic ? '页' : '张'));
+const unit = computed(() => (props.comic ? 'page' : 'image'));
 
 const selected = ref<Set<number>>(new Set());
 /** 画面要求,键为组首段落的行号(regroupNotes 在每次改选区时把它挪到新组首上)。 */
@@ -177,8 +177,8 @@ function submit(): void {
 }
 
 const primaryLabel = computed(() => {
-  if (groups.value.length) return `生成 ${groups.value.length} ${unit.value}`;
-  return props.replace ? '整楼重新生成' : 'AI 自选生成';
+  if (groups.value.length) return `Generate ${groups.value.length} ${unit.value}${groups.value.length === 1 ? '' : 's'}`;
+  return props.replace ? 'Replan message' : 'Let AI choose';
 });
 
 function requestClose(): void {
@@ -277,7 +277,7 @@ onBeforeUnmount(() => {
         @pointerdown="onOverlayPointerDown"
         @click="onOverlayClick"
       >
-        <div class="bbi-window" :style="windowStyle" role="dialog" aria-modal="true" aria-label="选段生成">
+        <div class="bbi-window" :style="windowStyle" role="dialog" aria-modal="true" aria-label="Illustrate passages">
           <!-- 移动端抓手:可下滑关闭(桌面隐藏) -->
           <div
             class="bbi-picker-grabber"
@@ -290,8 +290,8 @@ onBeforeUnmount(() => {
           </div>
 
           <header class="bbi-picker-head">
-            <span class="bbi-picker-brand">选段生成</span>
-            <button class="bbi-picker-icon-btn" type="button" title="关闭" @click="requestClose">
+            <span class="bbi-picker-brand">Illustrate passages</span>
+            <button class="bbi-picker-icon-btn" type="button" title="Close" @click="requestClose">
               <Icon name="close" />
             </button>
           </header>
@@ -300,21 +300,21 @@ onBeforeUnmount(() => {
           <div class="bbi-picker-strip">
             <span class="bbi-picker-floor">#{{ floor }}</span>
             <span v-if="selectedCount">
-              已选 <b>{{ selectedCount }}</b> 段 · 将生成 <b>{{ groups.length }}</b> {{ unit }}
-              <template v-if="tagCount">· 保留原有 {{ tagCount }} 条 tag</template>
+              Selected <b>{{ selectedCount }}</b> · <b>{{ groups.length }}</b> {{ unit }}{{ groups.length === 1 ? '' : 's' }}
+              <template v-if="tagCount">· Keeping {{ tagCount }} existing prompts</template>
             </span>
-            <span v-else>未选段落 · AI 通读全楼自己挑画面</span>
+            <span v-else>No selection · AI will choose scenes from the whole message</span>
           </div>
 
-          <main class="bbi-picker-body" aria-label="楼层全文">
+          <main class="bbi-picker-body" aria-label="Full message">
             <p class="bbi-picker-hint">
-              点选要画的段落，相邻的合成一{{ unit }}、不相邻的各画一{{ unit }}，Shift + 点击可连选。
+              Select passages to illustrate. Adjacent passages share one {{ unit }}. Separate groups get one {{ unit }} each. Shift-click to select a range.
             </p>
 
             <!-- 一张纸(同柏宝砚 .bby-sheet):正文在窗口底色上托一张浅色纸 -->
             <div v-if="rows.length" class="bbi-picker-sheet">
               <div v-if="leadingTags" class="bbi-picker-existing">
-                <Icon name="gallery" /> 已有 {{ leadingTags }} 条 tag
+                <Icon name="gallery" /> Existing prompts · {{ leadingTags }}
               </div>
               <template v-for="row in rows" :key="row.line">
                 <div
@@ -336,26 +336,26 @@ onBeforeUnmount(() => {
                     class="bbi-picker-badge"
                     :class="{ 'is-active': groupOf(row.line) === activeGroup, 'has-note': !!noteOf(groupOf(row.line)).trim() }"
                     type="button"
-                    :title="`编辑第 ${groupOf(row.line) + 1} ${unit}的画面要求`"
+                    :title="`Edit instructions for ${unit} ${groupOf(row.line) + 1}`"
                     @click.stop="activate(groupOf(row.line))"
                     @keydown.stop
                   >
-                    第 {{ groupOf(row.line) + 1 }} {{ unit }}
+                    {{ unit }} {{ groupOf(row.line) + 1 }}
                   </button>
                 </div>
                 <div v-if="row.tagsAfter" class="bbi-picker-existing">
-                  <Icon name="gallery" /> 已有 {{ row.tagsAfter }} 条 tag
+                  <Icon name="gallery" /> Existing prompts · {{ row.tagsAfter }}
                 </div>
               </template>
             </div>
-            <p v-else class="bbi-picker-hint">本楼正文清洗后没有可选的段落，只能交给 AI 整楼分析。</p>
+            <p v-else class="bbi-picker-hint">No selectable passages remain after filtering. AI can still analyze the whole message.</p>
           </main>
 
           <!-- 画面要求面板:常驻在正文区下方(选中前后布局不跳),不随正文滚动 -->
           <div class="bbi-picker-panel">
             <div class="bbi-picker-panel-head">
-              <span v-if="groups.length">第 {{ activeGroup + 1 }} {{ unit }}的画面要求（可空）</span>
-              <span v-else>整楼的画面要求（可空）</span>
+              <span v-if="groups.length">Instructions for {{ unit }} {{ activeGroup + 1 }} (optional)</span>
+              <span v-else>Instructions for this message (optional)</span>
               <div v-if="groups.length > 1" class="bbi-picker-tabs">
                 <button
                   v-for="(lines, index) in groups"
@@ -363,7 +363,7 @@ onBeforeUnmount(() => {
                   class="bbi-picker-tab"
                   :class="{ 'is-active': index === activeGroup, 'has-note': !!noteOf(index).trim() }"
                   type="button"
-                  :title="`第 ${index + 1} ${unit}`"
+                  :title="`${unit} ${index + 1}`"
                   @click="activate(index)"
                 >
                   {{ index + 1 }}
@@ -377,8 +377,8 @@ onBeforeUnmount(() => {
               spellcheck
               :placeholder="
                 groups.length
-                  ? '如 侧脸特写、雨夜街头、只画两人的背影'
-                  : `不选段落也能提要求：如 画两人雨中对峙那一幕、多画女主的特写`
+                  ? 'For example, show both people from behind on a rainy street at night.'
+                  : `You can give instructions without selecting passages. For example, show their confrontation in the rain.`
               "
               @update:model-value="setPanelNote"
             />
@@ -387,9 +387,9 @@ onBeforeUnmount(() => {
           <footer class="bbi-picker-foot">
             <span class="bbi-picker-foot-spacer"></span>
             <button v-if="selectedCount" class="bbi-btn" type="button" @click="clearSelection">
-              清空选择
+              Clear selection
             </button>
-            <button class="bbi-btn" type="button" @click="requestClose">取消</button>
+            <button class="bbi-btn" type="button" @click="requestClose">Cancel</button>
             <button class="bbi-btn bbi-btn-primary" type="button" @click="submit">
               <Icon name="palette" /> {{ primaryLabel }}
             </button>

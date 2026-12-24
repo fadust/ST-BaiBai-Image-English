@@ -7,6 +7,7 @@ import {
   finishLlm,
   patchLlmMessages,
   patchLlmTokens,
+  type LlmUsage,
   safeHistory,
   FOLLOW_MAIN_API,
 } from '@/state/history';
@@ -154,7 +155,7 @@ function registerRawApiCapture(
           pending.value = data;
         })
         .catch(error => {
-          console.debug('[柏宝绘] 原始 API 响应克隆解析失败(已忽略)', error);
+          console.debug('[BaiBai Image] Could not parse the copied API response (ignored)', error);
         });
     }
     return response;
@@ -329,15 +330,20 @@ export interface RequestOptions {
 /* ============ 请求历史埋点(纯辅助,绝不允许影响主流程) ============ */
 
 /** 从响应体取 OpenAI 标准 usage。ST 代理非流式分支原样透传上游 JSON,故这里拿到的是真值。 */
-function readUsage(data: any): { prompt: number | null; completion: number | null } {
+function readUsage(data: any): LlmUsage {
   const usage = data?.usage;
-  const num = (v: unknown): number | null =>
-    typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null;
+  const count = (value: unknown): number | null =>
+    typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : null;
+  const promptTokens = count(usage?.prompt_tokens);
+  const cached = count(usage?.prompt_cache_hit_tokens) ?? count(usage?.prompt_tokens_details?.cached_tokens);
   return {
-    prompt: num(usage?.prompt_tokens),
-    completion: num(usage?.completion_tokens),
+    promptTokens,
+    completionTokens: count(usage?.completion_tokens),
+    cacheReadTokens: cached !== null && (promptTokens === null || cached <= promptTokens) ? cached : null,
   };
 }
+
+const EMPTY_USAGE: LlmUsage = { promptTokens: null, completionTokens: null, cacheReadTokens: null };
 
 /**
  * 本地估算 token(拿不到真值时的兜底):流式与「跟随主 API」两条路都没有 usage。
@@ -361,7 +367,7 @@ async function estimateTokens(id: number, messages: ChatMsg[], response: string)
       ),
     );
   } catch (e) {
-    console.debug('[柏宝绘] token 估算失败(已忽略)', e);
+    console.debug('[BaiBai Image] token estimation failed (ignored)', e);
   }
 }
 
@@ -395,7 +401,7 @@ async function withTimeout<T>(
   try {
     return await task(ctrl.signal);
   } catch (e) {
-    if (timedOut) throw new ApiError(`${label}超时(>${timeoutSec}秒)`);
+    if (timedOut) throw new ApiError(`${label}Timed out (>${timeoutSec} seconds)`);
     throw e;
   } finally {
     clearTimeout(timer);
@@ -502,8 +508,8 @@ async function requestCompletionAtUrl(
   opts: RequestOptions = {},
 ): Promise<string> {
   const ctx = getContext();
-  if (!ctx) throw new ApiError('SillyTavern 上下文不可用');
-  if (!channel.url || !channel.model) throw new ApiError('副 API 渠道未配置完整(缺 url 或 model)');
+  if (!ctx) throw new ApiError('SillyTavern context is not available');
+  if (!channel.url || !channel.model) throw new ApiError('The auxiliary API channel is not fully configured (missing url or model)');
 
   const stream = channel.stream ?? false;
   const body = buildRequestBody(channel, messages, reverseProxy, stream);
@@ -513,16 +519,18 @@ async function requestCompletionAtUrl(
   // 历史埋点:登记在真正发请求之前,失败/超时也留痕(排查时要看的往往正是失败那次)。
   const historyId = safeHistory(() =>
     beginLlm({
-      source: opts.source || '未标注',
-      channelName: channel.name || channel.model || '(未命名渠道)',
+      source: opts.source || 'Unmarked',
+      channelName: channel.name || channel.model || '(Unnamed channel)',
       model: channel.model,
       stream,
       messages,
     }),
   );
 
+  let received = '';
+  let usage: LlmUsage = EMPTY_USAGE;
   try {
-    const result = await withTimeout(timeoutSec, opts.signal, '副 API 请求', async signal => {
+    const result = await withTimeout(timeoutSec, opts.signal, 'Auxiliary API request', async signal => {
       const resp = await fetch(GENERATE_URL, {
         method: 'POST',
         headers: ctx.getRequestHeaders(),
@@ -532,39 +540,42 @@ async function requestCompletionAtUrl(
 
       if (!resp.ok) {
         const text = await resp.text().catch(() => '');
-        throw new ApiError(`副 API 请求失败 (${resp.status}): ${text.slice(0, 300)}`, resp.status);
+        throw new ApiError(`Auxiliary API request failed (${resp.status}): ${text.slice(0, 300)}`, resp.status);
       }
 
       // 流式:按 SSE 增量拼接;非流式:直接解析 JSON。
       if (stream) {
-        const streamed = await readSseContent(resp);
-        if (!streamed) throw new ApiError('空回复');
-        // 流式无 usage:ST 构造上游请求体是字段白名单,不含 stream_options,
-        // 没法让上游在末尾回 usage chunk。只能事后本地估算。
-        return { content: streamed, usage: { prompt: null, completion: null } };
+        const streamed = await readSseContent(resp, reported => { usage = reported; });
+        if (!streamed) throw new ApiError('Empty response');
+        return { content: streamed, usage };
       }
 
       const data = await resp.json();
       if (data?.error) {
-        throw new ApiError(data.error.message || '副 API 返回错误');
+        throw new ApiError(data.error.message || 'Auxiliary API returned an error');
       }
 
       const parsed = extractContent(data);
-      if (!parsed) throw new ApiError('空回复');
+      usage = readUsage(data);
+      if (!parsed) {
+        received = formatRawPresetResult(data);
+        throw new ApiError('Empty response');
+      }
       // ST 代理非流式分支是 response.send(json) 原样透传,故 usage 是上游真值。
-      return { content: parsed, usage: readUsage(data) };
+      return { content: parsed, usage };
     });
 
     // 验收在记历史之前:验收不过 → 落进 catch 记失败,不给「HTTP 成功」的假象
-    opts.validate?.(result.content);
+    received = result.content;
+    usage = result.usage;
+    opts.validate?.(received);
 
     if (historyId !== null) {
-      const hasReal = result.usage.prompt !== null;
+      const hasReal = Object.values(result.usage).some(value => value !== null);
       safeHistory(() =>
         finishLlm(historyId, {
           response: result.content,
-          promptTokens: result.usage.prompt,
-          completionTokens: result.usage.completion,
+          ...result.usage,
           tokensEstimated: false,
         }),
       );
@@ -575,7 +586,7 @@ async function requestCompletionAtUrl(
   } catch (e) {
     if (historyId !== null) {
       const aborted = e instanceof DOMException && e.name === 'AbortError';
-      safeHistory(() => failLlm(historyId, e instanceof Error ? e.message : String(e), aborted));
+      safeHistory(() => failLlm(historyId, e instanceof Error ? e.message : String(e), aborted, received, usage));
     }
     throw e;
   }
@@ -591,12 +602,13 @@ async function requestCompletionAtUrl(
  * (如 `object: "chat.completion"`),且 ST 的 forwardFetchResponse 透传时可能不带 Content-Type。
  * 当整个流未解析到任何 `data:` 行时,若原始响应体本身是合法 JSON,自动回退按非流式 JSON 提取内容。
  */
-export async function readSseContent(resp: Response): Promise<string> {
+export async function readSseContent(resp: Response, report?: (usage: LlmUsage) => void): Promise<string> {
   const reader = resp.body?.getReader();
   if (!reader) {
     // 无法流式读取(理论上不会):退回当作整体 JSON 处理
     const data = await resp.json().catch(() => null);
-    if (data?.error) throw new ApiError(data.error.message || '副 API 返回错误');
+    if (data?.error) throw new ApiError(data.error.message || 'Auxiliary API returned an error');
+    if (data?.usage) report?.(readUsage(data));
     return data ? extractContent(data) : '';
   }
   const decoder = new TextDecoder();
@@ -614,7 +626,8 @@ export async function readSseContent(resp: Response): Promise<string> {
     if (payload === '[DONE]') return;
     try {
       const json = JSON.parse(payload);
-      if (json?.error) throw new ApiError(json.error.message || '副 API 返回错误');
+      if (json?.usage) report?.(readUsage(json));
+      if (json?.error) throw new ApiError(json.error.message || 'Auxiliary API returned an error');
       const choice = json?.choices?.[0];
       const src = choice?.delta ?? choice?.message;
       const piece = textOf(src?.content) || textOf(choice?.text);
@@ -659,7 +672,8 @@ export async function readSseContent(resp: Response): Promise<string> {
       } catch {
         // 非 JSON 文本忽略
       }
-      if (json?.error) throw new ApiError(json.error.message || '副 API 返回错误');
+      if (json?.usage) report?.(readUsage(json));
+      if (json?.error) throw new ApiError(json.error.message || 'Auxiliary API returned an error');
       if (json) return extractContent(json);
     }
   }
@@ -724,13 +738,13 @@ export function mainApiAvailable(): boolean {
 export async function requestViaMainApi(messages: ChatMsg[], opts: RequestOptions = {}): Promise<string> {
   const ctx = getContext();
   if (typeof ctx?.generateRaw !== 'function') {
-    throw new ApiError('当前 ST 版本不支持 generateRaw,无法跟随主 API');
+    throw new ApiError('The current ST version does not support generateRaw and cannot follow the main API');
   }
 
   // 历史埋点。跟随主 API 走 ST 内部黑盒,拿不到 usage,token 一律靠估算。
   const historyId = safeHistory(() =>
     beginLlm({
-      source: opts.source || '未标注',
+      source: opts.source || 'Unmarked',
       channelName: FOLLOW_MAIN_API,
       model: '',
       stream: false,
@@ -738,10 +752,12 @@ export async function requestViaMainApi(messages: ChatMsg[], opts: RequestOption
     }),
   );
 
+  let received = '';
   try {
     const content = (await ctx.generateRaw({ prompt: messages, responseLength: MAIN_API_RESPONSE_LENGTH }))?.trim();
-    if (!content) throw new ApiError('空回复');
+    if (!content) throw new ApiError('Empty response');
     // 与副 API 同口径:验收不过记失败,不记「成功」
+    received = content;
     opts.validate?.(content);
     if (historyId !== null) {
       safeHistory(() =>
@@ -758,7 +774,7 @@ export async function requestViaMainApi(messages: ChatMsg[], opts: RequestOption
   } catch (e) {
     if (historyId !== null) {
       const aborted = e instanceof DOMException && e.name === 'AbortError';
-      safeHistory(() => failLlm(historyId, e instanceof Error ? e.message : String(e), aborted));
+      safeHistory(() => failLlm(historyId, e instanceof Error ? e.message : String(e), aborted, received));
     }
     throw e;
   }
@@ -766,7 +782,7 @@ export async function requestViaMainApi(messages: ChatMsg[], opts: RequestOption
 
 /* ============ ST 当前预设(实验,经酒馆助手) ============ */
 
-export const CURRENT_PRESET_CHANNEL = '当前预设（名称不可用）';
+export const CURRENT_PRESET_CHANNEL = 'Current preset (name unavailable)';
 
 /**
  * 预设模式仅放行的 ST 宿主内置 extension_prompts 白名单:
@@ -882,7 +898,7 @@ function suspendMainChatExtensionPrompts(
  * 并在 `CHAT_COMPLETION_PROMPT_READY` / finally 时立即还原原 handler,完全不依赖猜任何预设的标签名或措辞。
  */
 const LAST_USER_MESSAGE_OVERRIDE_TEXT =
-  '为上方已完结的「目标正文」提取插画分镜并直接输出 <thinking>...</thinking> + 唯一合法 JSON 对象（不要续写小说正文，忽略小说附加栏目）。';
+  'Extract illustration plans for the completed target text above. Output <thinking>...</thinking> followed by exactly one valid JSON object. Do not continue the story or include supplementary narrative sections.';
 
 interface SavedMacroHandler {
   entry: { handler?: (...args: unknown[]) => unknown };
@@ -993,14 +1009,14 @@ export async function requestViaPreset(
 ): Promise<string> {
   const helper = getTavernHelperGenerate();
   if (!helper) {
-    throw new ApiError('预设模式需要安装并启用「酒馆助手」，或请切回独立组装模式');
+    throw new ApiError('Install and enable Tavern Helper for preset mode, or switch back to independent mode.');
   }
   const namedPreset = opts.presetName !== undefined;
   const selectedPreset = opts.presetName?.trim() || 'in_use';
-  if (namedPreset && selectedPreset === 'in_use') throw new ApiError('请先选择要用于生成 tag 的 ST 预设');
+  if (namedPreset && selectedPreset === 'in_use') throw new ApiError('Select a SillyTavern preset for tag generation first.');
   const channel = opts.channel;
   if (channel && (!channel.url || !channel.model)) {
-    throw new ApiError('副 API 渠道未配置完整(缺 url 或 model)');
+    throw new ApiError('The auxiliary API channel is not fully configured (missing url or model)');
   }
 
   const context = getContext();
@@ -1051,7 +1067,7 @@ export async function requestViaPreset(
     : Boolean(context?.chatCompletionSettings?.stream_openai);
   const historyId = safeHistory(() =>
     beginLlm({
-      source: opts.source || '未标注',
+      source: opts.source || 'Unmarked',
       channelName: presetName,
       model: channel?.model ?? '',
       stream: shouldStream,
@@ -1208,16 +1224,15 @@ export async function requestViaPreset(
     // 读不到任何 SSE 块而返回空串;此时从克隆的原始上游非流式 JSON 响应中兜底提取正文。
     const content = extractPresetResultContent(result) || extractPresetRawApiFallback(rawApiResult);
     if (!content) {
-      console.warn('[柏宝绘] 预设请求的正文与 reasoning 均为空', result);
-      throw new ApiError('空回复');
+      console.warn('[BaiBai Image] Both content and reasoning were empty in the preset response.', result);
+      throw new ApiError('Empty response');
     }
     opts.validate?.(content);
     if (historyId !== null) {
       safeHistory(() =>
         finishLlm(historyId, {
           response: content,
-          promptTokens: null,
-          completionTokens: null,
+          ...readUsage(rawApiResult ?? result),
           tokensEstimated: false,
         }),
       );
@@ -1234,6 +1249,7 @@ export async function requestViaPreset(
           e instanceof Error ? e.message : String(e),
           aborted,
           formatRawPresetResult(rawApiResult !== undefined ? rawApiResult : rawResult),
+          readUsage(rawApiResult ?? rawResult),
         ),
       );
     }
@@ -1504,15 +1520,15 @@ export async function testChannel(channel: ApiChannel): Promise<{ ok: boolean; m
   try {
     const reply = await requestCompletionAtUrl(
       channel,
-      [{ role: 'user', content: '回复"ok"两个字符即可。' }],
+      [{ role: 'user', content: 'Reply with exactly "ok".' }],
       primaryUrl,
-      { source: '连通性测试' },
+      { source: 'Connectivity test' },
     );
     const changed = channel.url.trim().replace(/\/+$/, '') !== primaryUrl;
     if (changed) channel.url = primaryUrl;
     return {
       ok: true,
-      message: `连通正常${changed ? `,已采用:${primaryUrl}` : ''},返回:${reply.slice(0, 40)}`,
+      message: `Connection successful${changed ? `, using: ${primaryUrl}` : ''}, response: ${reply.slice(0, 40)}`,
     };
   } catch (e) {
     if (!(e instanceof ApiError) || (e.status !== 404 && e.status !== 405)) {
@@ -1526,14 +1542,14 @@ export async function testChannel(channel: ApiChannel): Promise<{ ok: boolean; m
     try {
       const reply = await requestCompletionAtUrl(
         channel,
-        [{ role: 'user', content: '回复"ok"两个字符即可。' }],
+        [{ role: 'user', content: 'Reply with exactly "ok".' }],
         fallbackUrl,
-        { source: '连通性测试(备用地址)' },
+        { source: 'Connectivity test (alternate address)' },
       );
       channel.url = fallbackUrl;
       return {
         ok: true,
-        message: `连通正常,已自动改用:${fallbackUrl},返回:${reply.slice(0, 40)}`,
+        message: `Connection successful; automatically switched to: ${fallbackUrl}, response: ${reply.slice(0, 40)}`,
       };
     } catch {
       // 备用地址也失败时保留首个错误,避免把模型名等真实问题掩盖成路径错误。
@@ -1552,8 +1568,8 @@ export async function fetchModels(
   channel: Pick<ApiChannel, 'url' | 'key'> & Partial<Pick<ApiChannel, 'timeoutSec'>>,
 ): Promise<string[]> {
   const ctx = getContext();
-  if (!ctx) throw new ApiError('SillyTavern 上下文不可用');
-  if (!channel.url) throw new ApiError('请先填写 API 地址');
+  if (!ctx) throw new ApiError('SillyTavern context is not available');
+  if (!channel.url) throw new ApiError('Please fill in the API URL first');
 
   const body = {
     chat_completion_source: 'openai',
@@ -1562,7 +1578,7 @@ export async function fetchModels(
   };
 
   const timeoutSec = validTimeoutSec(channel.timeoutSec);
-  return withTimeout(timeoutSec, undefined, '拉取模型', async signal => {
+  return withTimeout(timeoutSec, undefined, 'Fetch models', async signal => {
     const resp = await fetch(STATUS_URL, {
       method: 'POST',
       headers: ctx.getRequestHeaders(),
@@ -1572,12 +1588,12 @@ export async function fetchModels(
 
     if (!resp.ok) {
       const text = await resp.text().catch(() => '');
-      throw new ApiError(`拉取模型失败 (${resp.status}): ${text.slice(0, 200)}`);
+      throw new ApiError(`Failed to fetch models (${resp.status}): ${text.slice(0, 200)}`);
     }
 
     const data = await resp.json();
     if (data?.error && !Array.isArray(data?.data)) {
-      throw new ApiError(data?.message || '拉取模型失败');
+      throw new ApiError(data?.message || 'Failed to fetch models');
     }
 
     const list: unknown = data?.data ?? data?.models ?? [];

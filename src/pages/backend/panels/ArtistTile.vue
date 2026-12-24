@@ -45,7 +45,7 @@ const gist = computed(() => artistPromptGist(props.preset.prompt));
         loading="lazy"
         decoding="async"
       />
-      <span v-else class="at-gist" :class="{ 'is-empty': !gist }">{{ gist || '(空)' }}</span>
+      <span v-else class="at-gist" :class="{ 'is-empty': !gist }">{{ gist || '(empty)' }}</span>
       <span v-if="checked !== undefined" class="at-box" :class="{ 'is-on': checked }" aria-hidden="true">
         <Icon v-if="checked" name="check" :size="11" />
       </span>
@@ -54,8 +54,8 @@ const gist = computed(() => artistPromptGist(props.preset.prompt));
       </span>
     </span>
     <span class="at-name">
-      <span class="at-name-text">{{ preset.name || '未命名画师串' }}</span>
-      <span v-if="builtin" class="at-builtin">内置</span>
+      <span class="at-name-text">{{ preset.name || 'Untitled artist preset' }}</span>
+      <span v-if="builtin" class="at-builtin">Built-in</span>
     </span>
   </button>
 </template>

@@ -69,7 +69,7 @@ export interface GenerationParams {
   loras?: string;
   sampler?: string;
   scheduler?: string;
-  steps?: number;
+ steps?: number;
   /** 提示词相关性（NAI 的 scale / ComfyUI 的 cfg）。 */
   cfg?: number;
   /** 拼进正向词末尾的质量词（NAI 解析后实际值）。 */
@@ -115,17 +115,17 @@ function round(value: number): string {
 }
 
 const PRECISE_REF_CAPTION_LABELS: Record<string, string> = {
-  character: '角色',
-  character_mainoutfit: '角色(保留服装)',
-  'character&style': '角色+画风',
-  'character&style_anyoutfit': '角色+画风(不限服装)',
-  style: '画风',
-  costume: '服装',
+  character: 'Character',
+  character_mainoutfit: 'Character (keep clothing)',
+  'character&style': 'Character + style',
+  'character&style_anyoutfit': 'Character + style (any clothing)',
+  style: 'Style',
+  costume: 'Clothing',
 };
 
 function formatPreciseRef(ref: GenerationPreciseRef): string {
   const label = PRECISE_REF_CAPTION_LABELS[ref.caption] ?? ref.caption;
-  const fid = Math.abs(ref.fidelity - 1) > 1e-6 ? `·忠实 ${round(ref.fidelity)}` : '';
+  const fid = Math.abs(ref.fidelity - 1) > 1e-6 ? ` · Fidelity ${round(ref.fidelity)}` : '';
   return `${ref.name}[${label}] ×${round(ref.strength)}${fid}`;
 }
 
@@ -133,7 +133,7 @@ function formatVibe(vibe: GenerationVibe): string {
   const group = vibe.group ? `(${vibe.group})` : '';
   const normalized =
     Math.abs(vibe.effectiveStrength - vibe.strength) > 1e-6
-      ? `(实际 ×${round(vibe.effectiveStrength)})`
+      ? ` (effective ×${round(vibe.effectiveStrength)})`
       : '';
   return `${vibe.name}${group} ×${round(vibe.strength)}${normalized}`;
 }
@@ -148,41 +148,41 @@ export function formatGenerationMeta(meta: GenerationMeta): string {
   const lines: string[] = [];
 
   if (meta.artist) {
-    lines.push(`画师串: ${meta.artist.name}${meta.artist.prompt ? ` · ${meta.artist.prompt}` : ''}`);
+    lines.push(`Artist mix: ${meta.artist.name}${meta.artist.prompt ? ` · ${meta.artist.prompt}` : ''}`);
   }
   if (meta.params.quality) {
-    lines.push(`质量词: ${meta.params.quality}`);
+    lines.push(`Quality: ${meta.params.quality}`);
   }
   if (meta.vibes.length) {
-    lines.push(`Vibe: ${meta.vibes.map(formatVibe).join('、')}`);
+    lines.push(`Vibe: ${meta.vibes.map(formatVibe).join(', ')}`);
   }
   if (meta.preciseRefs?.length) {
-    lines.push(`精准参考: ${meta.preciseRefs.map(formatPreciseRef).join('、')}`);
+    lines.push(`Precise reference: ${meta.preciseRefs.map(formatPreciseRef).join(', ')}`);
   }
-  lines.push(`模型: ${meta.model}`);
+  lines.push(`Model: ${meta.model}`);
   if (meta.width > 0 && meta.height > 0) {
-    lines.push(`尺寸: ${meta.width}×${meta.height}`);
+    lines.push(`Size: ${meta.width}×${meta.height}`);
   }
   if (meta.negative) {
-    lines.push(`负面: ${meta.negative}`);
+    lines.push(`Negative: ${meta.negative}`);
   }
 
   const p = meta.params;
   const sampling: string[] = [];
-  if (p.template) sampling.push(`模板 ${p.template}`);
-  if (p.baseModel) sampling.push(`底模 ${p.baseModel}`);
+  if (p.template) sampling.push(`Template ${p.template}`);
+  if (p.baseModel) sampling.push(`Checkpoint ${p.baseModel}`);
   if (p.vae) sampling.push(`VAE ${p.vae}`);
   if (p.clips) sampling.push(`CLIP ${p.clips}`);
   if (p.loras) sampling.push(`LoRA ${p.loras}`);
   if (p.sampler) sampling.push(p.scheduler ? `${p.sampler}/${p.scheduler}` : p.sampler);
-  if (typeof p.steps === 'number') sampling.push(`${p.steps} 步`);
+  if (typeof p.steps === 'number') sampling.push(`${p.steps} steps`);
   if (typeof p.cfg === 'number') sampling.push(`CFG ${round(p.cfg)}`);
   if (typeof p.cfgRescale === 'number' && p.cfgRescale > 0) sampling.push(`CFG-Rescale ${round(p.cfgRescale)}`);
-  if (p.noiseSchedule) sampling.push(`噪声表 ${p.noiseSchedule}`);
+  if (p.noiseSchedule) sampling.push(`Noise schedule ${p.noiseSchedule}`);
   if (p.varietyBoost) sampling.push('Variety Boost');
-  if (typeof p.guidance === 'number') sampling.push(`引导 ${round(p.guidance)}`);
+  if (typeof p.guidance === 'number') sampling.push(`Guidance ${round(p.guidance)}`);
   if (typeof p.shift === 'number') sampling.push(`Shift ${round(p.shift)}`);
-  if (sampling.length) lines.push(`采样: ${sampling.join(' · ')}`);
+  if (sampling.length) lines.push(`Sampler: ${sampling.join(' · ')}`);
 
   return lines.join('\n');
 }

@@ -42,7 +42,7 @@ describe('auto tag position protocol', () => {
         2,
         3,
       ),
-    ).toThrow('少于设置的最少图片数 2');
+    ).toThrow('below the minimum of 2');
   });
 
   it('accepts an empty image list when the configured minimum is zero', () => {
@@ -155,13 +155,13 @@ describe('auto tag position protocol', () => {
   it('rejects positions missing from the target source', () => {
     expect(() =>
       parseImagePlan('{"images":[{"position":"P9","tag":"scene"}]}', segments, 2),
-    ).toThrow('不在目标正文');
+    ).toThrow('is not a valid position in the target text');
   });
 
   it('rejects malformed position IDs', () => {
     expect(() =>
       parseImagePlan('{"images":[{"position":"第二段","tag":"scene"}]}', segments, 2),
-    ).toThrow('P编号');
+    ).toThrow('P number');
   });
 
   it('rejects nested bbi tags in prompts', () => {
@@ -171,19 +171,19 @@ describe('auto tag position protocol', () => {
         segments,
         1,
       ),
-    ).toThrow('不得包含');
+    ).toThrow('must not contain');
   });
 
   it('rejects sub-tag literals in the nl part', () => {
     expect(() =>
       parseImagePlan('{"images":[{"position":"P1","tag":"ok","nl":"bad</nl>"}]}', segments, 1),
-    ).toThrow('不得包含');
+    ).toThrow('must not contain');
   });
 
   it('rejects a fake size sub-tag smuggled into the tag text', () => {
     expect(() =>
       parseImagePlan('{"images":[{"position":"P1","tag":"1girl<size>landscape</size>"}]}', segments, 1),
-    ).toThrow('不得包含');
+    ).toThrow('must not contain');
   });
 
   it('keeps the optional dynamic negative part and accepts negative_prompt as an alias', () => {
@@ -199,7 +199,7 @@ describe('auto tag position protocol', () => {
         segments,
         1,
       ),
-    ).toThrow('不得包含');
+    ).toThrow('must not contain');
   });
 
   it('inserts multiple tags after the same line in array order', () => {
@@ -361,13 +361,13 @@ describe('changes parsing', () => {
   });
 
   it('reports user-friendly errors for empty replies vs malformed/refusal replies', () => {
-    expect(() => parseImagePlan('', segments, 1)).toThrow('空回复');
-    expect(() => parseImagePlan('   \n  ', segments, 1)).toThrow('空回复');
-    expect(() => parseImagePlan('抱歉，我无法生成此类内容。', segments, 1)).toThrow('AI破甲失败或掉格式');
-    expect(() => parseImagePlan('{"other":1}', segments, 1)).toThrow('AI破甲失败或掉格式');
-    expect(() => parseComicPlan('   ', segments)).toThrow('空回复');
-    expect(() => parseComicPlan('直接续写了剧情段落', segments)).toThrow('AI破甲失败或掉格式');
-    expect(() => parseComicPlan('{"other":1}', segments)).toThrow('AI破甲失败或掉格式');
+    expect(() => parseImagePlan('', segments, 1)).toThrow('Empty response');
+    expect(() => parseImagePlan('   \n  ', segments, 1)).toThrow('Empty response');
+    expect(() => parseImagePlan('抱歉，我无法生成此类内容。', segments, 1)).toThrow('Invalid AI response format');
+    expect(() => parseImagePlan('{"other":1}', segments, 1)).toThrow('Invalid AI response format');
+    expect(() => parseComicPlan('   ', segments)).toThrow('Empty response');
+    expect(() => parseComicPlan('直接续写了剧情段落', segments)).toThrow('Invalid AI response format');
+    expect(() => parseComicPlan('{"other":1}', segments)).toThrow('Invalid AI response format');
   });
 
   it('no longer requires a character audit array', () => {
@@ -407,7 +407,7 @@ describe('comic plan parsing', () => {
   });
 
   it('rejects zero pages and any malformed page (whole plan retries)', () => {
-    expect(() => parseComicPlan('{"pages":[]}', segments)).toThrow(/一页/);
+    expect(() => parseComicPlan('{"pages":[]}', segments)).toThrow(/no comic pages/);
     expect(() => parseComicPlan(JSON.stringify({ pages: [page('P1'), page('P2', { summary: '' })] }), segments)).toThrow(
       /summary/,
     );
@@ -422,4 +422,23 @@ describe('comic plan parsing', () => {
     expect(tags[0]).toContain('<type>comic</type>');
     expect(parseImageTagContent(tags[0]).layout).toEqual(plan.images[0].layout);
   });
+});
+
+it('recovers a source spelling and keeps manual style out of registrations and updates', () => {
+  const target = [{ id: 'P1', sourceLine: 0, text: 'O’Neil catches the ball.' }];
+  const name = "o'neil";
+  const fields = { race: 'elf', face: 'round face', hair: 'long black hair', eyes: 'amber eyes', bust: 'small breasts' };
+  const changes = [
+    { name, field: 'new', fields: { ...fields, visualStyle: 'ignored' } },
+    { name, field: 'visualStyle', value: 'ignored', position: 'P1' },
+    { name, field: 'face', value: 'scar', position: 'P1' },
+  ];
+  const plan = parseImagePlan(JSON.stringify({ images: [], changes }), target, 1);
+  expect(plan.images).toHaveLength(0);
+  expect(plan.changes.map(c => [c.name, c.field])).toEqual([['O’Neil', 'new'], ['O’Neil', 'face']]);
+  expect(JSON.parse(plan.changes[0].value)).toEqual(fields);
+  const items = [{ label: 'character', name, caption: 'runs', bbox: [0, 0, 500, 500] }];
+  const comic = parseComicPlan(JSON.stringify({ pages: [{ position: 'P1', summary: 'game', items }], changes }), target);
+  expect(comic.images[0].layout?.items[0].name).toBe('O’Neil');
+  expect(comic.changes[0].name).toBe('O’Neil');
 });

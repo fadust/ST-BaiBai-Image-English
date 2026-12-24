@@ -58,7 +58,7 @@ function pick(id: string) {
 
 /** 库里没有合适的:建一条空白的直接用上,回方案编辑里就能在画师串框里填内容。 */
 function createAndPick() {
-  const preset = newNaiArtist(`画师串 ${settings.nai.artistPresets.length + 1}`);
+  const preset = newNaiArtist(`Artist string ${settings.nai.artistPresets.length + 1}`);
   settings.nai.artistPresets.push(preset);
   pick(preset.id);
 }
@@ -66,10 +66,10 @@ function createAndPick() {
 
 <template>
   <ModalMask :open="open" top-layer @close="close">
-    <div class="bbi-modal pk-modal" role="dialog" aria-modal="true" aria-label="挑选画师串">
+    <div class="bbi-modal pk-modal" role="dialog" aria-modal="true" aria-label="Choose artist preset">
       <header class="bbi-modal-head">
-        <span class="bbi-modal-title">挑选画师串</span>
-        <button class="bbi-icon-mini" type="button" title="关闭" aria-label="关闭" @click="close">
+        <span class="bbi-modal-title">Choose artist preset</span>
+        <button class="bbi-icon-mini" type="button" title="Close" aria-label="Close" @click="close">
           <Icon name="close" />
         </button>
       </header>
@@ -79,17 +79,17 @@ function createAndPick() {
           v-model="search"
           class="bbi-input pk-search"
           type="search"
-          placeholder="搜索名称或画师串内容…"
+          placeholder="Search names or artist string content…"
           spellcheck="false"
-          aria-label="搜索画师串"
+          aria-label="Search artist string"
         />
-        <button class="bbi-btn bbi-btn-sm" type="button" title="新建一条空白画师串并用在本方案" @click="createAndPick">
-          <Icon name="plus" :size="12" /> 新建
+        <button class="bbi-btn bbi-btn-sm" type="button" title="Create a blank preset and apply it here" @click="createAndPick">
+          <Icon name="plus" :size="12" /> New
         </button>
       </div>
 
       <div class="pk-scroll">
-        <div class="pk-grid" role="listbox" aria-label="画师串">
+        <div class="pk-grid" role="listbox" aria-label="Artist preset">
           <!-- 「不使用」常驻第一格,搜索时也不藏:它是一个有意义的选择,不是筛选结果 -->
           <button
             class="pk-card"
@@ -102,7 +102,7 @@ function createAndPick() {
             <span class="pk-art">
               <Icon name="close" :size="20" />
             </span>
-            <span class="pk-name">不使用</span>
+            <span class="pk-name">None</span>
           </button>
 
           <ArtistTile
@@ -116,7 +116,7 @@ function createAndPick() {
             @click="pick(item.preset.id)"
           />
         </div>
-        <p v-if="!filtered.length && search.trim()" class="pk-empty">没有匹配「{{ search }}」的画师串。</p>
+        <p v-if="!filtered.length && search.trim()" class="pk-empty">No presets match “{{ search }}”.</p>
       </div>
     </div>
   </ModalMask>

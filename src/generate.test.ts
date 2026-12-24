@@ -77,13 +77,13 @@ describe('backendStatus', () => {
     activeNaiEndpoint().key = '  ';
     expect(backendStatus()).toMatchObject({
       configured: false,
-      reason: '当前 NAI 接入点未填写 API Key',
+      reason: 'Enter the API key for the current NAI endpoint.',
     });
 
     activeNaiEndpoint().url = '  ';
     expect(backendStatus()).toMatchObject({
       configured: false,
-      reason: '当前 NAI 接入点未填写服务地址',
+      reason: 'Enter the URL for the current NAI endpoint.',
     });
   });
 
@@ -104,7 +104,7 @@ describe('backendStatus', () => {
     activeNaiPlan().endpointId = blank.id;
     expect(backendStatus()).toMatchObject({
       configured: false,
-      reason: '当前 NAI 接入点未填写服务地址',
+      reason: 'Enter the URL for the current NAI endpoint.',
     });
   });
 
@@ -142,7 +142,7 @@ describe('backendStatus', () => {
     settings.comfyui.workflows[0].workflow = '  ';
     expect(backendStatus()).toMatchObject({
       configured: false,
-      reason: '当前工作流预设未填写工作流 JSON',
+      reason: 'Add workflow JSON to the active preset.',
     });
   });
 });
@@ -232,7 +232,7 @@ describe('generateImage', () => {
   it('refuses to fire a doomed request when the backend is not configured', async () => {
     naiReady();
     activeNaiEndpoint().key = '';
-    await expect(generateImage({ prompt: 'x', seed: 1 })).rejects.toThrow('未填写 API Key');
+    await expect(generateImage({ prompt: 'x', seed: 1 })).rejects.toThrow('API key');
     expect(vi.mocked(generateNaiImage)).not.toHaveBeenCalled();
   });
 
@@ -407,18 +407,18 @@ describe('comic routing', () => {
 
   it('refuses to cross kinds between the tag and the active plan', async () => {
     comfyReady();
-    await expect(generateImage({ prompt: '', seed: 1, comic: layout })).rejects.toThrow('当前出图方案不是漫画方案');
+    await expect(generateImage({ prompt: '', seed: 1, comic: layout })).rejects.toThrow('Choose a Comic profile to render this page.');
     comicReady();
-    await expect(generateImage({ prompt: '1girl', seed: 1 })).rejects.toThrow('不能画插画 tag');
+    await expect(generateImage({ prompt: '1girl', seed: 1 })).rejects.toThrow('cannot render a single illustration');
     expect(generateComfyImage).not.toHaveBeenCalled();
   });
 
   it('blocks tags whose kind differs from the plan, and broken comic layouts under any plan', () => {
     expect(tagBlockReason({}, 'illustration')).toBe('');
     expect(tagBlockReason({ kind: 'comic', layout }, 'comic')).toBe('');
-    expect(tagBlockReason({}, 'comic')).toContain('当前出图方案是漫画方案');
-    expect(tagBlockReason({ kind: 'comic', layout }, 'illustration')).toContain('不是漫画方案');
-    expect(tagBlockReason({ kind: 'comic', layout: null }, 'comic')).toContain('格式损坏');
+    expect(tagBlockReason({}, 'comic')).toContain('Choose an Illustration or Realistic profile');
+    expect(tagBlockReason({ kind: 'comic', layout }, 'illustration')).toContain('Choose a Comic profile');
+    expect(tagBlockReason({ kind: 'comic', layout: null }, 'comic')).toContain('Comic layout is damaged');
   });
 });
 

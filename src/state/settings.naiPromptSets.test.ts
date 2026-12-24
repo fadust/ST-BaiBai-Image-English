@@ -51,7 +51,7 @@ describe('NAI 提示词库迁移与引用修复', () => {
     });
     expect(settings.nai.promptSets).toHaveLength(1);
     const [set] = settings.nai.promptSets;
-    expect(set).toMatchObject({ name: '我的 NAI 提示词', spec: 'MY-NAI-SPEC', thinking: '' });
+    expect(set).toMatchObject({ name: 'My NAI prompts', spec: 'MY-NAI-SPEC', thinking: '' });
     expect(settings.nai.plans.map(p => p.promptSetId)).toEqual([set.id, set.id]);
     expect(activeNaiPromptSet().id).toBe(set.id);
   });

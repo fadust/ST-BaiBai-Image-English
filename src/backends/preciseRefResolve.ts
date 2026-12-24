@@ -98,7 +98,7 @@ export function buildCardAvatarPreciseRef(
   cardSet: NaiCardPreciseRefSet,
 ): NaiPreciseRef {
   const opt = cardSet.avatarRef ?? defaultCardAvatarRefOptions();
-  const displayName = cardName.trim() ? `${cardName.trim()} 封面` : '角色卡封面';
+  const displayName = cardName.trim() ? `${cardName.trim()} cover` : 'Character card cover';
   return {
     id: `card_avatar:${cardAvatar}`,
     name: displayName,

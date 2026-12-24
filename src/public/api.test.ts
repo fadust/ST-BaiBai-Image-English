@@ -152,7 +152,7 @@ describe('getBackendStatus', () => {
   it('reports a comic plan as not configured (third parties only send illustration prompts)', async () => {
     ready({ backend: 'comfyui', supportsCharacters: false });
     vi.mocked(activeTagKind).mockReturnValue('comic');
-    expect(getBackendStatus()).toMatchObject({ configured: false, reason: expect.stringContaining('漫画') });
+    expect(getBackendStatus()).toMatchObject({ configured: false, reason: expect.stringContaining('single illustrations only') });
     await expect(generate({ prompt: '1girl' })).rejects.toMatchObject({ code: 'not_configured' });
     expect(vi.mocked(generateImage)).not.toHaveBeenCalled();
   });

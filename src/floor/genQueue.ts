@@ -73,7 +73,7 @@ export async function acquireNaiSlot(
   signal?: AbortSignal,
   gateId: string = DEFAULT_NAI_GATE,
 ): Promise<() => void> {
-  if (signal?.aborted) throw signal.reason ?? new DOMException('已取消', 'AbortError');
+  if (signal?.aborted) throw signal.reason ?? new DOMException('Cancelled', 'AbortError');
   const gate = gateOf(gateId);
 
   if (gate.running < gate.limit) {
@@ -84,7 +84,7 @@ export async function acquireNaiSlot(
       const onAbort = () => {
         const index = gate.waiting.indexOf(grant);
         if (index >= 0) gate.waiting.splice(index, 1);
-        reject(signal?.reason ?? new DOMException('已取消', 'AbortError'));
+        reject(signal?.reason ?? new DOMException('Cancelled', 'AbortError'));
       };
       const grant = () => {
         signal?.removeEventListener('abort', onAbort);

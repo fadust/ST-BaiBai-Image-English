@@ -68,7 +68,7 @@ describe('老渠道级设置 → 默认方案', () => {
     const plan = settings.nai.plans[0];
     expect(settings.nai.activePlanId).toBe(plan.id);
     expect(plan).toMatchObject({
-      name: '默认方案',
+      name: 'Default profile',
       // 老的第三方地址收成接入点第一条,方案引用它
       endpointId: settings.nai.endpoints[0].id,
       model: 'nai-diffusion-4-5-curated',
@@ -212,8 +212,8 @@ describe('已是方案格式', () => {
     });
     const [first, second] = settings.nai.plans;
     expect(first.id).toMatch(/^nplan_/);
-    expect(first.name).toBe('方案 1');
-    expect(second.name).toBe('方案 2');
+    expect(first.name).toBe('Profile 1');
+    expect(second.name).toBe('Profile 2');
     expect(second.steps).toBe(50);
     expect(second.orientationLock).toBe('auto');
     expect(second.model).toBe('nai-diffusion-5-full');

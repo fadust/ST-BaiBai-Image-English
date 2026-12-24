@@ -46,7 +46,7 @@ describe('ComfyUI 工作流库迁移', () => {
 
     expect(settings.comfyui.workflows).toHaveLength(1);
     const [preset] = settings.comfyui.workflows;
-    expect(preset.name).toBe('默认工作流');
+    expect(preset.name).toBe('Default workflow');
     expect(preset.workflow).toBe('{"3":{"class_type":"KSampler","inputs":{"seed":"%seed%"}}}');
     expect(preset.naturalLanguage).toBe(true);
     expect(preset.portraitSize).toBe('1024×1536');
@@ -110,7 +110,7 @@ describe('ComfyUI 工作流库迁移', () => {
     expect(first.id).toBeTruthy();
     expect(first.name).toBe('no id');
     expect(second.id).toBeTruthy();
-    expect(second.name).toBe('默认工作流');
+    expect(second.name).toBe('Default workflow');
     // 非字符串的 workflow 归空串;空白尺寸回默认值(不能留空,否则 %width% 拿不到值)
     expect(third.workflow).toBe('');
     expect(third.portraitSize).toBe('832×1216');
@@ -139,6 +139,7 @@ describe('ComfyUI 工作流库迁移', () => {
     expect(activeComfyPreset().name).toBe('B');
     const { simpleDefaults } = await import('@/backends/comfyTemplates');
     expect(effectiveComfyConn()).toEqual({
+      formats: { tags:true, nl:false, json:false, bbox:false },
       url: 'http://example:8188',
       workflow: '{"2":{}}',
       // 存量预设没有 mode/simple 字段 → custom + 简易模式默认值
@@ -147,5 +148,30 @@ describe('ComfyUI 工作流库迁移', () => {
       portraitSize: '1024×1024',
       landscapeSize: '1024×1024',
     });
+  });
+
+  it('retains each mode attachment and workflow-specific delivery settings across a save', async () => {
+    const settings = await hydrateWithComfy(undefined);
+    const { activeComfyPreset, effectiveComfyConn, normalize, newComfyWorkflow } = await import('@/state/settings');
+    const { changeMode, attachSet } = await import('@/pages/backend/panels/comfyModes');
+    const plan = activeComfyPreset();
+    const second = newComfyWorkflow('Second');
+    const original = plan.promptSetId;
+    settings.comfyui.workflows.push(second);
+    plan.formatsByMode = { illustration: { tags: true, nl: false, json: true, bbox: false } };
+    changeMode(plan, 'realistic');
+    attachSet(plan, 'builtin_realistic_cinematic');
+    changeMode(plan, 'comic');
+    expect(effectiveComfyConn().formats).toBeUndefined();
+    expect(plan.promptSetId).not.toBe(original);
+    const reloaded = normalize(JSON.parse(JSON.stringify(settings)));
+    settings.comfyui = reloaded.comfyui;
+    const restored = activeComfyPreset();
+    changeMode(restored, 'illustration');
+    expect(restored.promptSetId).toBe(original);
+    expect(effectiveComfyConn().formats).toMatchObject({ tags: true, nl: false, json: true, bbox: false });
+    changeMode(restored, 'realistic');
+    expect(restored.promptSetId).toBe('builtin_realistic_cinematic');
+    expect(settings.comfyui.workflows[1]).toMatchObject({ kind: 'illustration', promptSetId: original });
   });
 });

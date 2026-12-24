@@ -106,21 +106,21 @@ describe('buildFocusTaskNote', () => {
   it('列出每组范围与要照抄的 P 编号,要求压成一行', () => {
     const groups = groupFocusSegments(segments(), [0, 2, 7], { 0: '侧脸特写\n雨夜' })!;
     const note = buildFocusTaskNote(groups, false);
-    expect(note).toContain('【用户指定画面】');
-    expect(note).toContain('以下 2 组段落');
-    expect(note).toContain('第 1 组：段落 P1～P2 → position 填 "P2"');
-    expect(note).toContain('  画面要求：侧脸特写 雨夜');
-    expect(note).toContain('第 2 组：段落 P4 → position 填 "P4"');
-    expect(note).toContain('优先级高于你自己的取景判断');
+    expect(note).toContain('【User-selected scenes】');
+    expect(note).toContain('selected 2 passage groups');
+    expect(note).toContain('Group 1, paragraphs P1～P2 → position "P2"');
+    expect(note).toContain('  Scene request: 侧脸特写 雨夜');
+    expect(note).toContain('Group 2, paragraphs P4 → position "P4"');
+    expect(note).toContain('over your own preferences');
     // 角色变更照常覆盖整楼
-    expect(note).toContain('changes）仍覆盖整篇目标正文');
+    expect(note).toContain('changes) still cover the entire target message');
   });
 
   it('漫画按页说;没写要求就不提要求的优先级', () => {
     const note = buildFocusTaskNote(groupFocusSegments(segments(), [5])!, true);
-    expect(note).toContain('每组恰好画一页漫画');
-    expect(note).toContain('不为它们另外画页');
-    expect(note).not.toContain('画面要求');
+    expect(note).toContain('exactly one comic page per group');
+    expect(note).toContain('Do not draw extra pages');
+    expect(note).not.toContain('scene request');
   });
 });
 
@@ -128,11 +128,11 @@ describe('buildWholeTaskNote', () => {
   it('空要求不占消息位;有要求时压成一行并声明优先级', () => {
     expect(buildWholeTaskNote('  \n ', false)).toBe('');
     const note = buildWholeTaskNote('画两人雨中对峙\n多画特写', false);
-    expect(note).toContain('【用户画面要求】');
-    expect(note).toContain('对本楼的插图');
+    expect(note).toContain('【User scene request】');
+    expect(note).toContain('this message’s illustration');
     expect(note).toContain('画两人雨中对峙 多画特写');
-    expect(note).toContain('优先级高于你自己的取景判断');
-    expect(buildWholeTaskNote('只画一页', true)).toContain('对本楼的漫画');
+    expect(note).toContain('over your own preferences');
+    expect(buildWholeTaskNote('只画一页', true)).toContain('this message’s comic');
   });
 });
 
@@ -160,7 +160,7 @@ describe('assignFocusImages', () => {
   it('多出来的丢掉;凑不齐就抛错交给重试', () => {
     const extra = [image('P1', 0, 'ab'), image('P4', 0, 'd'), image('P6', 0, 'f'), image('P3', 0, 'c')];
     expect(assignFocusImages(extra, groups(), false)).toHaveLength(3);
-    expect(() => assignFocusImages([image('P1', 0), image('P2', 0)], groups(), true)).toThrow(/第 2 组选段没有对应的漫画页/);
+    expect(() => assignFocusImages([image('P1', 0), image('P2', 0)], groups(), true)).toThrow(/Group 2 has no corresponding comic page/);
   });
 });
 

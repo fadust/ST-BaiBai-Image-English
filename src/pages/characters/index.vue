@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import CharCopyPaste from '@/charCopy/CharCopyPaste.vue';
+import type { CharCopyKey } from '@/charCopy/format';
 import BbiSelect from '@/components/BbiSelect.vue';
 import BbiTextarea from '@/components/BbiTextarea.vue';
 import ConfirmDialog from '@/components/ConfirmDialog.vue';
@@ -60,6 +62,7 @@ interface Draft {
   fields: Record<CharTagField, string>;
   raw: string;
   nl: string;
+  visualStyle: string;
 }
 
 // editingName:正在编辑的已有条目名;null = 新建。弹窗开关以 draft 是否存在为准。
@@ -79,14 +82,17 @@ const confirmRollbackOpen = ref(false);
 const pendingRollback = ref<{ name: string; record: CharTagChangeRecord } | null>(null);
 
 const FIELD_PLACEHOLDERS: Record<CharTagField, string> = {
-  fandom: '同人角色填: character name (copyright name), 不带转义括号; 原创留空',
-  sex: '如 1girl / 1boy',
-  hair: '如 long black hair',
-  eyes: '如 red eyes',
-  skin: '如 pale skin(可不填)',
-  body: '如 petite, small breasts',
-  extra: '如 heterochromia(可不填)',
-  outfit: '固定着装,可不填',
+  fandom: 'For fan-work characters: character name (copyright name), brackets not escaped; blank for originals',
+  sex: 'e.g. 1girl / 1boy',
+  race: 'Ethnicity or species, e.g. elf',
+  face: 'e.g. oval face, high cheekbones',
+  hair: 'e.g. long black hair',
+  eyes: 'e.g. red eyes',
+  skin: 'e.g. pale skin (optional)',
+  body: 'e.g. petite, slender',
+  bust: 'Optional: flat chest, small breasts, medium breasts, large breasts',
+  extra: 'e.g. heterochromia (optional)',
+  outfit: 'Signature outfit (optional)',
 };
 
 /** 全局库名字集(响应式),用于分区与「覆盖」徽标。 */
@@ -139,6 +145,7 @@ function openEntry(entry: CharTagEntry, scope: Scope) {
     fields: { ...emptyCharFields(), ...entry.fields },
     raw: entry.raw,
     nl: entry.nl,
+    visualStyle: entry.visualStyle ?? '',
   };
   draftSource.value = entry.source;
   draftDesc.value = entry.desc;
@@ -149,7 +156,7 @@ function addEntry(scope: Scope = 'chat') {
   editingName.value = null;
   editingScope.value = scope;
   draftScope.value = scope;
-  draft.value = { name: '', fields: emptyCharFields(), raw: '', nl: '' };
+  draft.value = { name: '', fields: emptyCharFields(), raw: '', nl: '', visualStyle: '' };
   draftSource.value = 'manual';
   draftDesc.value = '';
   historyOpen.value = false;
@@ -276,6 +283,16 @@ function closeEntry() {
 }
 
 /** 手动编辑过的字段 → 条目归手动(但仍可被 AI 变更接管) */
+function applyPasted(values: Partial<Record<CharCopyKey, string>>): void {
+  if (!draft.value) return;
+  for (const field of CHAR_TAG_FIELDS) {
+    if (values[field] !== undefined) draft.value.fields[field] = values[field]!;
+  }
+  if (values.raw !== undefined) draft.value.raw = values.raw;
+  if (values.nl !== undefined) draft.value.nl = values.nl;
+  markManual();
+}
+
 function markManual() {
   draftSource.value = 'manual';
   draftDesc.value = '';
@@ -286,11 +303,11 @@ function confirmEntry() {
   if (!d) return;
   const name = d.name.trim();
   if (!name) {
-    toastr.warning('角色名不能为空', '柏宝绘');
+    toastr.warning('Enter a character name', 'BaiBai Image');
     return;
   }
   if (!previewTag.value) {
-    toastr.warning('至少填一个外貌字段(或整串 tag)', '柏宝绘');
+    toastr.warning('Enter at least one appearance field or a full tag string', 'BaiBai Image');
     return;
   }
   const entryData: CharTagEntry = {
@@ -298,6 +315,7 @@ function confirmEntry() {
     fields: d.fields,
     raw: d.raw,
     nl: d.nl,
+    visualStyle: d.visualStyle.trim(),
     source: draftSource.value,
     desc: draftDesc.value,
     history: [],
@@ -331,7 +349,7 @@ function confirmPromote() {
   confirmPromoteOpen.value = false;
   if (!editingName.value) return;
   if (promoteCharTagToGlobal(editingName.value)) {
-    toastr.success(`「${editingName.value}」已提升为全局角色,所有聊天生效`, '柏宝绘');
+    toastr.success(`“${editingName.value}” now applies to all chats.`, 'BaiBai Image');
   }
   closeEntry();
 }
@@ -340,7 +358,7 @@ function copyToChat() {
   if (!editingName.value) return;
   const name = editingName.value;
   if (copyGlobalCharTagToChat(name)) {
-    toastr.success(`已把「${name}」复制到本聊天,之后本聊天以副本为准`, '柏宝绘');
+    toastr.success(`Copied “${name}” to this chat. This copy now takes precedence.`, 'BaiBai Image');
   }
   closeEntry();
 }
@@ -351,13 +369,13 @@ async function regenerateFromBook() {
   if (!d) return;
   const name = d.name.trim();
   if (!name) {
-    toastr.warning('先填写角色名', '柏宝绘');
+    toastr.warning('Enter a character name first', 'BaiBai Image');
     return;
   }
   const ctx = getContext();
   const floor = (ctx?.chat.length ?? 0) - 1;
   if (!ctx || floor < 0) {
-    toastr.info('当前没有打开的聊天', '柏宝绘');
+    toastr.info('No chat is open', 'BaiBai Image');
     return;
   }
   regenerating.value = true;
@@ -365,22 +383,27 @@ async function regenerateFromBook() {
     const memory = readBookMemory(floor, ctx.chat[floor]?.mes ?? '', ctx.name1);
     const role = memory?.roles.find(r => r.name === name);
     if (!role?.desc) {
-      toastr.info('柏宝书最新状态里没有该角色的外貌记录,可手动填写', '柏宝绘');
+      toastr.info('BaiBai Book has no appearance for this character. Enter it manually.', 'BaiBai Image');
       return;
     }
     const [result] = await generateCharTags([{ name, desc: role.desc }]);
     if (!result) {
-      toastr.warning('模型没有返回该角色的 tag,请重试或手动填写', '柏宝绘');
+      toastr.warning('The model returned no tags. Try again or enter them manually.', 'BaiBai Image');
       return;
     }
-    const fields = { ...emptyCharFields(), ...result.fields };
-    d.fields = fields;
-    d.raw = '';
+    // A partial structured result would hide all tags on a legacy whole-string sheet.
+    if (draftIsRaw.value) {
+      const imported = buildEntryTag({ fields: { ...emptyCharFields(), ...result.fields }, raw: '' });
+      const tags = [d.raw, imported].flatMap(value => value.split(',')).map(v => v.trim()).filter(Boolean);
+      d.raw = [...new Set(tags)].join(', ');
+    } else {
+      d.fields = { ...d.fields, ...result.fields };
+    }
     draftSource.value = 'book';
     draftDesc.value = role.desc;
-    toastr.success('已按柏宝书最新外貌生成,点「完成」保存', '柏宝绘');
+    toastr.success('Updated fields found in BaiBai Book. Review the draft and click Done to save.', 'BaiBai Image');
   } catch (error) {
-    toastr.error(error instanceof Error ? error.message : String(error), '柏宝绘');
+    toastr.error(error instanceof Error ? error.message : String(error), 'BaiBai Image');
   } finally {
     regenerating.value = false;
   }
@@ -388,9 +411,9 @@ async function regenerateFromBook() {
 
 /* —— 历史展示与回滚(仅本聊天条目) —— */
 function fieldLabel(field: CharTagChangeRecord['field']): string {
-  if (field === 'new') return '建档';
-  if (field === 'raw') return '整串';
-  if (field === 'nl') return '自然语言';
+  if (field === 'new') return 'Profile created';
+  if (field === 'raw') return 'Full tag string';
+  if (field === 'nl') return 'Natural language';
   return CHAR_TAG_FIELD_LABELS[field];
 }
 
@@ -406,26 +429,26 @@ function confirmRollback() {
   pendingRollback.value = null;
   if (!p) return;
   if (rollbackCharTag(p.name, p.record)) {
-    toastr.success(`已回滚「${p.name}」的${fieldLabel(p.record.field)}变更`, '柏宝绘');
+    toastr.success(`Restored “${p.name}” — ${fieldLabel(p.record.field)}`, 'BaiBai Image');
   } else {
-    toastr.warning('回滚失败:条目可能已删除', '柏宝绘');
+    toastr.warning('Could not roll back. The entry may have been deleted.', 'BaiBai Image');
   }
 }
 
 function sourceLabel(entry: CharTagEntry): string {
-  return entry.source === 'book' ? '柏宝书' : entry.source === 'ai' ? 'AI 维护' : '手动';
+  return entry.source === 'book' ? 'BaiBai Book' : entry.source === 'ai' ? 'AI-maintained' : 'Manual';
 }
 </script>
 
 <template>
   <section class="bbi-page">
     <div class="bbi-page-head">
-      <h2 class="bbi-title bbi-title-sub">角色管理</h2>
+      <h2 class="bbi-title bbi-title-sub">Characters</h2>
     </div>
     <hr class="bbi-rule" />
 
     <p class="bbi-field-hint">
-      角色固定外貌库:生成 tag 时 AI 照抄库中字段,@角色名 占位符也会被替换为库中最新外貌,稳定不漂移。
+      The planner uses saved appearance fields to keep characters consistent. It also replaces @name references with the matching appearance.
     </p>
 
     <!-- ===== 当前角色卡的精准参考(NAI 4.5 / V5,跨本卡所有聊天共享、换卡自动切换) ===== -->
@@ -435,14 +458,14 @@ function sourceLabel(entry: CharTagEntry): string {
           class="bbi-fold-head"
           type="button"
           :aria-expanded="cardRefShown"
-          :title="cardRefShown ? '收起当前角色卡精准参考' : '展开当前角色卡精准参考'"
+          :title="cardRefShown ? 'Collapse card references' : 'Expand card references'"
           @click="toggleFold('cardRef')"
         >
           <Icon name="chevron" class="bbi-fold-caret" :class="{ 'is-collapsed': !cardRefShown }" />
           <span class="bbi-field-label">
-            精准参考(NAI)
+            Precise Reference (NAI)
             <span v-if="activeCard.key" class="bbi-card-badge">
-              {{ activeCard.kind === 'group' ? '群聊' : '角色卡' }} · {{ activeCard.name }}
+              {{ activeCard.kind === 'group' ? 'Group chat' : 'Character card' }} · {{ activeCard.name }}
             </span>
           </span>
           <span v-if="cardTotalCount" class="bbi-count">
@@ -453,34 +476,34 @@ function sourceLabel(entry: CharTagEntry): string {
       <div class="bbi-fold-wrap" :class="{ 'is-collapsed': !cardRefShown }">
         <div class="bbi-fold-inner">
           <p v-if="!activeCard.key" class="bbi-char-empty">
-            进入任意角色卡或群聊后,可在此配置属于该角色卡的专属参考图(同卡所有聊天共享,切卡自动隔离)。
+            Open a character or group chat to configure card references. Chats with the same card share them. Other cards keep their own references.
           </p>
           <template v-else>
             <div class="bbi-card-ref-bar">
               <div class="bbi-card-ref-toggles">
-                <label class="bbi-card-ref-toggle" title="关闭后暂时停用本角色卡的所有参考图">
+                <label class="bbi-card-ref-toggle" title="Temporarily disable all references for this card">
                   <input v-model="cardEnabled" type="checkbox" class="bbi-checkbox" />
-                  启用本卡参考
+                  Enable card references
                 </label>
-                <label class="bbi-card-ref-toggle" title="勾选后本角色卡不叠加 NAI 面板里的全局精准参考">
+                <label class="bbi-card-ref-toggle" title="Exclude global Precise References from the NAI panel for this card">
                   <input v-model="cardIgnoreGlobal" type="checkbox" class="bbi-checkbox" />
-                  忽略全局参考
+                  Ignore global references
                 </label>
               </div>
               <span class="bbi-card-ref-meta">
-                <template v-if="globalActiveCount > 0">另叠加全局 {{ globalActiveCount }} 张 · </template>
+                <template v-if="globalActiveCount > 0">Plus {{ globalActiveCount }} global references · </template>
                 <template v-if="cardTotalActiveWithGlobal > 0">
-                  至多 +{{ cardTotalActiveWithGlobal * 5 }} Anlas/图
+                  Up to +{{ cardTotalActiveWithGlobal * 5 }} Anlas/image
                 </template>
-                <template v-else>点图卡编辑，右上角圆钮快捷开关</template>
+                <template v-else>Select a card to edit it. Use the round button at the top right to toggle it.</template>
               </span>
             </div>
 
             <p v-if="settings.defaultBackend === 'nai' && !naiPlan.usePreciseRefs" class="bbi-card-ref-banner">
-              当前 NAI 出图方案「{{ naiPlan.name }}」已关闭精准参考总开关，出图时不会发送参考图。
+              Precise Reference is disabled in the active NAI plan “{{ naiPlan.name }}”. No reference images will be sent.
             </p>
             <p v-else-if="settings.defaultBackend === 'nai' && !naiRefCaps.supported" class="bbi-card-ref-banner">
-              当前 NAI 方案模型不支持精准参考(Medium 档官方禁止)，切换为 NAI 5 Full / 5 Curated / 4.5 即生效。
+              The active NAI model does not support Precise Reference. Switch from Medium to NAI 5 Full, 5 Curated or 4.5.
             </p>
 
             <NaiPreciseRefPanel
@@ -507,14 +530,14 @@ function sourceLabel(entry: CharTagEntry): string {
           :class="{ 'is-static': !globalFoldable }"
           :disabled="!globalFoldable"
           :aria-expanded="globalShown"
-          :title="globalFoldable ? (globalShown ? '收起全局角色库' : '展开全局角色库') : ''"
+          :title="globalFoldable ? (globalShown ? 'Collapse global characters' : 'Expand global characters') : ''"
           @click="toggleFold('global')"
         >
           <Icon v-if="globalFoldable" name="chevron" class="bbi-fold-caret" :class="{ 'is-collapsed': !globalShown }" />
-          <span class="bbi-field-label">全局角色库</span>
+          <span class="bbi-field-label">Global characters</span>
           <span v-if="globalFoldable" class="bbi-count">{{ globalCharTagLib.entries.length }}</span>
         </button>
-        <button class="bbi-add-mini" type="button" title="添加全局角色" @click="addEntry('global')">
+        <button class="bbi-add-mini" type="button" title="Add global character" @click="addEntry('global')">
           <Icon name="plus" />
         </button>
       </div>
@@ -522,7 +545,7 @@ function sourceLabel(entry: CharTagEntry): string {
       <div class="bbi-fold-wrap" :class="{ 'is-collapsed': !globalShown }">
         <div class="bbi-fold-inner">
           <p class="bbi-field-hint">
-            所有聊天生效,仅手动维护——AI 不会修改全局角色,适合玩家角色等固定形象。本聊天有同名角色时以本聊天为准。
+            Global characters apply in every chat. Only you can edit them. A local character with the same name takes priority in this chat.
           </p>
           <ul v-if="globalCharTagLib.entries.length" class="bbi-char-grid">
           <li v-for="entry in globalCharTagLib.entries" :key="entry.name" class="bbi-char-card">
@@ -530,9 +553,9 @@ function sourceLabel(entry: CharTagEntry): string {
               <span class="bbi-char-card-head">
                 <span class="bbi-char-name">{{ entry.name }}</span>
                 <span class="bbi-char-pills">
-                  <span class="bbi-char-pill is-global">全局</span>
-                  <span v-if="charTagBaseNames.has(entry.name)" class="bbi-char-pill is-override" title="本聊天有同名角色,当前聊天以本聊天的为准">
-                    本聊天已覆盖
+                  <span class="bbi-char-pill is-global">Global</span>
+                  <span v-if="charTagBaseNames.has(entry.name)" class="bbi-char-pill is-override" title="This chat uses its own copy of this character">
+                    Overridden here
                   </span>
                 </span>
               </span>
@@ -546,7 +569,7 @@ function sourceLabel(entry: CharTagEntry): string {
           </li>
           </ul>
           <p v-else class="bbi-char-empty">
-            还没有全局角色。在本聊天角色的编辑弹窗里点「提升为全局」,或点右上角「+」添加。
+            No global characters yet. Choose “Promote to global” in a local character editor or click “+” to add one.
           </p>
         </div>
       </div>
@@ -561,21 +584,21 @@ function sourceLabel(entry: CharTagEntry): string {
           :class="{ 'is-static': !chatFoldable }"
           :disabled="!chatFoldable"
           :aria-expanded="chatShown"
-          :title="chatFoldable ? (chatShown ? '收起本聊天角色' : '展开本聊天角色') : ''"
+          :title="chatFoldable ? (chatShown ? 'Collapse chat characters' : 'Expand chat characters') : ''"
           @click="toggleFold('chat')"
         >
           <Icon v-if="chatFoldable" name="chevron" class="bbi-fold-caret" :class="{ 'is-collapsed': !chatShown }" />
-          <span class="bbi-field-label">本聊天角色</span>
+          <span class="bbi-field-label">Chat characters</span>
           <span v-if="chatFoldable" class="bbi-count">{{ chatEntries.length }}</span>
         </button>
-        <button class="bbi-add-mini" type="button" title="添加本聊天角色" @click="addEntry('chat')">
+        <button class="bbi-add-mini" type="button" title="Add chat character" @click="addEntry('chat')">
           <Icon name="plus" />
         </button>
       </div>
       <div class="bbi-fold-wrap" :class="{ 'is-collapsed': !chatShown }">
         <div class="bbi-fold-inner">
           <p class="bbi-field-hint">
-            仅当前聊天生效:柏宝书角色自动建档,AI 随剧情报告永久变化;可查看历史并回滚。
+            These profiles apply only to this chat. The planner registers characters and records permanent changes as the story develops. Review or undo changes in the history.
           </p>
           <ul v-if="chatEntries.length" class="bbi-char-grid">
           <li v-for="entry in chatEntries" :key="entry.name" class="bbi-char-card">
@@ -589,13 +612,13 @@ function sourceLabel(entry: CharTagEntry): string {
                   >
                     {{ sourceLabel(entry) }}
                   </span>
-                  <span v-if="globalNameSet.has(entry.name)" class="bbi-char-pill is-override" title="与全局库同名,当前聊天以本条为准">
-                    覆盖全局
+                  <span v-if="globalNameSet.has(entry.name)" class="bbi-char-pill is-override" title="This entry overrides the global character with the same name">
+                    Overrides global
                   </span>
                   <span
                     v-if="entry.history.length"
                     class="bbi-char-history-badge"
-                    :title="`${entry.history.length} 条变更记录,点卡片查看`"
+                    :title="`${entry.history.length} changes. Select the card to view them.`"
                   >
                     <Icon name="history" />{{ entry.history.length }}
                   </span>
@@ -611,7 +634,7 @@ function sourceLabel(entry: CharTagEntry): string {
           </li>
           </ul>
           <p v-else class="bbi-char-empty">
-            本聊天还没有角色。生成 tag 时柏宝书角色会自动建档,也可点右上角「+」手动补。
+            No characters in this chat yet. The planner can register characters during generation, or you can click “+” to add one manually.
           </p>
         </div>
       </div>
@@ -619,20 +642,20 @@ function sourceLabel(entry: CharTagEntry): string {
 
     <!-- ===== 角色编辑弹窗 ===== -->
     <ModalMask :open="!!draft" @close="closeEntry">
-      <div v-if="draft" class="bbi-modal bbi-char-modal" role="dialog" aria-modal="true" aria-label="编辑角色">
+      <div v-if="draft" class="bbi-modal bbi-char-modal" role="dialog" aria-modal="true" aria-label="Edit character">
         <header class="bbi-modal-head">
           <span class="bbi-modal-title">
-            {{ editingName ? '编辑角色' : '添加角色' }}
+            {{ editingName ? 'Edit character' : 'Add character' }}
             <span v-if="editingName" class="bbi-char-pill" :class="editingScope === 'global' ? 'is-global' : 'is-chat'">
-              {{ editingScope === 'global' ? '全局' : '本聊天' }}
+              {{ editingScope === 'global' ? 'Global' : 'This chat' }}
             </span>
           </span>
-          <button class="bbi-icon-mini" type="button" title="关闭" @click="closeEntry"><Icon name="close" /></button>
+          <button class="bbi-icon-mini" type="button" title="Close" @click="closeEntry"><Icon name="close" /></button>
         </header>
 
         <!-- 作用域:仅新建时可选;已有条目换层用底部「提升为全局 / 复制到本聊天」 -->
         <div v-if="!editingName" class="bbi-modal-field">
-          <span class="bbi-modal-label">保存到</span>
+          <span class="bbi-modal-label">Save to</span>
           <div class="bbi-segmented">
             <button
               class="bbi-seg"
@@ -640,7 +663,7 @@ function sourceLabel(entry: CharTagEntry): string {
               type="button"
               @click="draftScope = 'chat'"
             >
-              本聊天
+              This chat
             </button>
             <button
               class="bbi-seg"
@@ -648,22 +671,23 @@ function sourceLabel(entry: CharTagEntry): string {
               type="button"
               @click="draftScope = 'global'"
             >
-              全局
+              Global
             </button>
           </div>
           <span class="bbi-field-hint">
-            {{ draftScope === 'global' ? '全局:所有聊天生效,AI 不会修改,tag 有问题需手动改。' : '本聊天:仅当前聊天,AI 可随剧情自动变更。' }}
+            {{ draftScope === 'global' ? 'Global characters apply everywhere. Only you can edit their tags.' : 'Chat characters apply here only. AI can update them as the story develops.' }}
           </span>
         </div>
 
         <label class="bbi-modal-field">
-          <span class="bbi-modal-label">角色名</span>
-          <input v-model="draft.name" class="bbi-input" placeholder="与正文/柏宝书中的名字一致" @input="markManual" />
+          <span class="bbi-modal-label">Character name</span>
+          <input v-model="draft.name" class="bbi-input" placeholder="Match the name in the story or BaiBai Book" @input="markManual" />
         </label>
-        <span class="bbi-field-hint">按这个名字去正文和柏宝书角色参考里匹配;AI 引用时也用它(@角色名)。改名不会自动跟随。</span>
+        <span class="bbi-field-hint">Names must match the story, BaiBai Book and @name references exactly. Renaming does not update earlier references.</span>
 
         <div class="bbi-modal-field">
-          <span class="bbi-modal-label">外貌字段</span>
+          <span class="bbi-modal-label">Appearance fields</span>
+          <CharCopyPaste :source="draft" @apply="applyPasted" />
           <div class="bbi-char-form">
             <label
               v-for="f in CHAR_TAG_FIELDS"
@@ -681,43 +705,49 @@ function sourceLabel(entry: CharTagEntry): string {
             </label>
           </div>
         </div>
-        <span class="bbi-field-hint">只写固定基础特征;服装、表情、动作不入库,每次按剧情生成。</span>
+        <span class="bbi-field-hint">Keep temporary clothing, expressions and actions in the scene.</span>
 
         <label class="bbi-modal-field">
-          <span class="bbi-modal-label">整串模式(可选)</span>
+          <span class="bbi-modal-label">Visual Style (manual only)</span>
+          <input v-model="draft.visualStyle" class="bbi-input" placeholder="Leave blank to inherit the workflow style" />
+          <span class="bbi-field-hint">Applies only to this character in prose and structured captions. AI and Book cannot edit it.</span>
+        </label>
+
+        <label class="bbi-modal-field">
+          <span class="bbi-modal-label">Full tag string (optional)</span>
           <BbiTextarea
             v-model="draft.raw"
             :rows="2"
             :max-rows="6"
             mono
-            placeholder="留空则用上面的字段拼接;填了整串且字段全空时,以整串为准(旧数据格式)"
+            placeholder="Used only if all structured fields are blank."
             @input="markManual"
           />
         </label>
 
         <label class="bbi-modal-field">
-          <span class="bbi-modal-label">自然语言外貌(可选)</span>
+          <span class="bbi-modal-label">Natural language appearance (optional)</span>
           <BbiTextarea
             v-model="draft.nl"
             :rows="2"
             :max-rows="4"
             mono
-            placeholder="一句连贯英文外貌描述,自然语言模式下替换 nl 里的 @角色名 用;留空则用 tag 串替换"
+            placeholder="One English sentence to replace @name in prose. Leave blank to use tags."
             @input="markManual"
           />
         </label>
 
         <div class="bbi-char-preview">
-          <span class="bbi-field-label">最终 tag 预览</span>
-          <code class="bbi-char-preview-tag">{{ previewTag || '(空)' }}</code>
-          <span v-if="draftIsRaw" class="bbi-char-preview-mode">整串模式</span>
+          <span class="bbi-field-label">Final tag preview</span>
+          <code class="bbi-char-preview-tag">{{ previewTag || '(empty)' }}</code>
+          <span v-if="draftIsRaw" class="bbi-char-preview-mode">Full tag string</span>
         </div>
 
         <!-- 变更历史:仅本聊天条目;全局条目无历史(AI 不可改,手动编辑不留痕) -->
         <div v-if="editingHistory.length" class="bbi-char-history">
           <button class="bbi-char-history-toggle" type="button" @click="historyOpen = !historyOpen">
             <span class="bbi-char-history-caret" :class="{ 'is-open': historyOpen }"><Icon name="chevron" /></span>
-            变更历史({{ editingHistory.length }})
+            Change history ({{ editingHistory.length }})
           </button>
           <ul v-if="historyOpen" class="bbi-char-history-list">
             <li v-for="(record, i) in [...editingHistory].reverse()" :key="i" class="bbi-char-history-item">
@@ -728,10 +758,10 @@ function sourceLabel(entry: CharTagEntry): string {
                   <template v-else>{{ record.to }}</template>
                 </span>
                 <span v-if="record.reason" class="bbi-char-history-reason">{{ record.reason }}</span>
-                <span class="bbi-char-history-meta">{{ record.floor >= 0 ? `第${record.floor}楼` : '手动' }}·{{ new Date(record.at).toLocaleString() }}</span>
+                <span class="bbi-char-history-meta">{{ record.floor >= 0 ? `Message ${record.floor}` : 'Manual' }} · {{ new Date(record.at).toLocaleString() }}</span>
               </div>
-              <button class="bbi-btn bbi-btn-sm" type="button" title="把该字段回滚到变更前的值" @click="askRollback(record)">
-                回滚
+              <button class="bbi-btn bbi-btn-sm" type="button" title="Roll back the field to its value before the change" @click="askRollback(record)">
+                Roll back
               </button>
             </li>
           </ul>
@@ -739,61 +769,61 @@ function sourceLabel(entry: CharTagEntry): string {
 
         <footer class="bbi-modal-foot">
           <button v-if="editingName" class="bbi-btn bbi-btn-danger" type="button" @click="askRemove">
-            <Icon name="trash" /> 删除
+            <Icon name="trash" /> Delete
           </button>
           <span class="bbi-modal-foot-spacer"></span>
           <button
             v-if="editingName && editingScope === 'chat'"
             class="bbi-btn"
             type="button"
-            title="把当前外貌快照进全局库,所有聊天生效;本聊天副本与变更记录将清除"
+            title="Save this appearance globally and clear the chat copy and its change history"
             @click="askPromote"
           >
-            <Icon name="star" /> 提升为全局
+            <Icon name="star" /> Promote to global
           </button>
           <button
             v-if="editingName && editingScope === 'global'"
             class="bbi-btn"
             type="button"
-            title="复制为本聊天副本:之后本聊天以副本为准,AI 可对其变更"
+            title="Use a local copy in this chat and allow AI updates"
             @click="copyToChat"
           >
-            <Icon name="copy" /> 复制到本聊天
+            <Icon name="copy" /> Copy to this chat
           </button>
           <button
             class="bbi-btn"
             type="button"
-            title="读取柏宝书最新状态里该角色的外貌,重新转换成字段"
+            title="Convert appearance details from the latest BaiBai Book snapshot into fields"
             :disabled="regenerating"
             @click="regenerateFromBook"
           >
-            <Icon name="refresh" /> {{ regenerating ? '生成中…' : '从柏宝书生成' }}
+            <Icon name="refresh" /> {{ regenerating ? 'Generating…' : 'Generate from BaiBai Book' }}
           </button>
-          <button class="bbi-btn bbi-btn-primary" type="button" @click="confirmEntry">完成</button>
+          <button class="bbi-btn bbi-btn-primary" type="button" @click="confirmEntry">Done</button>
         </footer>
 
         <ConfirmDialog
           v-model:open="confirmDeleteOpen"
-          title="删除角色"
-          confirm-text="删除"
+          title="Delete character"
+          confirm-text="Delete"
           confirm-icon="trash"
           tone="danger"
           top-layer
           @confirm="confirmRemove"
         >
-          确定删除「{{ editingName }}」的固定外貌 tag 吗?之后生成时该角色的外貌将不再锚定。
+          Delete the appearance for “{{ editingName }}”? Future images will lose this reference.
         </ConfirmDialog>
 
         <ConfirmDialog
           v-model:open="confirmPromoteOpen"
-          title="提升为全局"
-          confirm-text="提升"
+          title="Promote to global"
+          confirm-text="Promote"
           confirm-icon="star"
           top-layer
           @confirm="confirmPromote"
         >
-          把「{{ editingName }}」的当前外貌快照进全局库?之后所有聊天(包括本聊天)都以全局值为准,
-          AI 不能再修改它;本聊天的副本与变更记录将被清除。
+          Use the current appearance of “{{ editingName }}” in all chats, including this one?
+          AI updates will stop. The local copy and its change history will be deleted.
         </ConfirmDialog>
       </div>
     </ModalMask>
@@ -801,17 +831,17 @@ function sourceLabel(entry: CharTagEntry): string {
     <!-- ===== 回滚确认 ===== -->
     <ConfirmDialog
       v-model:open="confirmRollbackOpen"
-      title="回滚变更"
-      confirm-text="回滚"
+      title="Roll back change"
+      confirm-text="Roll back"
       tone="danger"
       top-layer
       @confirm="confirmRollback"
     >
       <template v-if="pendingRollback">
-        把「{{ pendingRollback.name }}」的「{{ fieldLabel(pendingRollback.record.field) }}」从
-        <code>{{ pendingRollback.record.to }}</code> 回滚到
-        <code>{{ pendingRollback.record.from || '(空)' }}</code> ?
-        建档记录的回滚会删除整个条目。
+        Restore {{ fieldLabel(pendingRollback.record.field) }} for “{{ pendingRollback.name }}” from
+        <code>{{ pendingRollback.record.to }}</code> to
+        <code>{{ pendingRollback.record.from || '(empty)' }}</code> ?
+        Rolling back profile creation deletes the entire entry.
       </template>
     </ConfirmDialog>
   </section>

@@ -1,3 +1,6 @@
+import { deliverSingleScene } from '@/backends/singleLayout';
+import { inspectComfyGraph } from '@/backends/comfyWorkflowControls';
+import { fullPositivePrompt, fullNegativePrompt } from '@/backends/nai';
 /**
  * 「一次出图」的共用中段 —— 楼层卡片与公开接口的唯一生成入口。
  *
@@ -62,6 +65,7 @@ export interface GenerateInput {
 
 /** 生成过程中的进度上报(卡片用它显示排队位置与退避进度)。 */
 export interface GenerateProgress {
+  onAssembled?:(positive:string,negative:string,nl?:string,encoder?:{node:string;text:string}[])=>void;
   /** 已取得闸门槽位、请求即将发出(NAI 从「排队中」进入「生成中」的时机)。 */
   onStart?: () => void;
   /** ComfyUI 服务端队列里前面还有几个;null = 未知。 */
@@ -123,10 +127,10 @@ export function backendStatus(): BackendStatus {
     // 少了名字也不难定位:面板下拉里选中的就是这条。
     const conn = activeNaiEndpoint();
     if (!conn.url.trim()) {
-      return { ...base, configured: false, reason: '当前 NAI 接入点未填写服务地址' };
+      return { ...base, configured: false, reason: 'Enter the URL for the current NAI endpoint.' };
     }
     if (!conn.key.trim()) {
-      return { ...base, configured: false, reason: '当前 NAI 接入点未填写 API Key' };
+      return { ...base, configured: false, reason: 'Enter the API key for the current NAI endpoint.' };
     }
     return { ...base, configured: true, reason: '' };
   }
@@ -136,7 +140,7 @@ export function backendStatus(): BackendStatus {
     const base = { backend, model: preset.name, supportsCharacters: false };
     // 同 NAI 接入点:reason 不带服务器名(用户常拿地址当名字,reason 会递给第三方)
     if (!activeComfyServer().url.trim()) {
-      return { ...base, configured: false, reason: '当前出图方案的渠道未填写地址' };
+      return { ...base, configured: false, reason: 'No server URL for this generation profile.' };
     }
     if (preset.mode === 'simple') {
       const invalid = validateSimpleConfig(preset.simple);
@@ -144,7 +148,7 @@ export function backendStatus(): BackendStatus {
       return { ...base, configured: true, reason: '' };
     }
     if (!preset.workflow.trim()) {
-      return { ...base, configured: false, reason: '当前工作流预设未填写工作流 JSON' };
+      return { ...base, configured: false, reason: 'Add workflow JSON to the active preset.' };
     }
     return { ...base, configured: true, reason: '' };
   }
@@ -155,7 +159,7 @@ export function backendStatus(): BackendStatus {
     configured: false,
     model: '',
     supportsCharacters: false,
-    reason: '出图后端未选择,请在柏宝绘「渠道」页选择出图渠道',
+    reason: 'The image rendering backend is not selected. Please select the image rendering channel on the "Channel" page of BaiBai Image.',
   };
 }
 
@@ -178,9 +182,9 @@ export function tagBlockReason(
   planKind: ComfyKind = activeTagKind(),
 ): string {
   const kind = imageTagKind(content);
-  if (kind === 'comic' && !content.layout) return '漫画分镜格式损坏，无法出图';
-  if (kind === planKind) return '';
-  return kind === 'comic' ? '这是漫画分镜，当前出图方案不是漫画方案' : '这是插画 tag，当前出图方案是漫画方案';
+  if (kind === 'comic' && !content.layout) return 'Comic layout is damaged. Cannot render this page.';
+  if (kind === planKind || (planKind === 'realistic' && kind === 'illustration')) return '';
+  return kind === 'comic' ? 'Choose a Comic profile to render this page.' : 'Choose an Illustration or Realistic profile for this image.';
 }
 
 /**
@@ -216,11 +220,11 @@ export async function generateImage(
   const status = backendStatus();
   // 兜底:卡片侧已用 configured 拦在按钮上,公开接口侧也会先报 not_configured。
   // 真漏到这里说明上游判据漂了,宁可明说也别发一个注定 401/404 的请求。
-  if (!status.configured) throw new Error(status.reason || '出图后端未配置');
+  if (!status.configured) throw new Error(status.reason || 'The drawing backend is not configured');
   // 同上兜底:卡片对类型不符的 tag 不给生成按钮
   const kind = activeTagKind();
-  if (input.comic && kind !== 'comic') throw new Error('这是漫画分镜，当前出图方案不是漫画方案');
-  if (!input.comic && kind === 'comic') throw new Error('当前出图方案是漫画方案，不能画插画 tag');
+  if (input.comic && kind !== 'comic') throw new Error('Choose a Comic profile to render this page.');
+  if (!input.comic && kind === 'comic') throw new Error('The current Comic profile cannot render a single illustration.');
 
   const isNai = status.backend === 'nai';
   const characters = input.characters ?? [];
@@ -260,6 +264,7 @@ export async function generateImage(
       if (resolvedRefs.length) {
         runConfig = { ...runConfig, preciseRefs: resolvedRefs };
       }
+      progress.onAssembled?.(fullPositivePrompt(runConfig,input.prompt,input.nl), fullNegativePrompt(runConfig),input.nl);
       const output = await generateNaiImage(
         runConfig,
         // characters 原样透传:不支持的模型由 buildNaiParameters 自己滤掉(同一口径
@@ -278,8 +283,10 @@ export async function generateImage(
       const height = px?.height ?? 0;
       let prompt = input.prompt;
       let nl = input.nl ?? '';
+      if(!input.comic && nl.trimStart().startsWith('{')) nl=deliverSingleScene(nl,width,height);
       if (input.comic) {
-        if (!px) throw new Error('漫画需要在出图方案里填好横竖尺寸（分镜坐标要按实际像素换算）');
+        conn={...conn,formats:undefined};
+        if (!px) throw new Error('Set portrait and landscape sizes before rendering comic panels.');
         // 固定正面并进 summary;不清掉的话 composePositive 会把它拼在 JSON 前面,整串就不是 JSON 了
         prompt = buildMossPrompt(input.comic, width, height, conn.mode === 'simple' ? conn.simple.positive : '');
         nl = '';
@@ -295,7 +302,8 @@ export async function generateImage(
           size,
         },
         signal,
-        { onQueue: ahead => progress.onQueue?.(ahead) },
+        { onQueue: ahead => progress.onQueue?.(ahead),
+          onAssembled: graph=>progress.onAssembled?.(conn.formats && !conn.formats.tags && !conn.formats.hybrid ? '' : prompt,input.negative??'',conn.formats && !conn.formats.nl && !conn.formats.json ? '' : nl,inspectComfyGraph(graph)) },
       );
       // ComfyUI 没有运行期跳过的概念，配方全在预设里，可在此直接快照。
       const simpleValues: SimpleGenValues = {

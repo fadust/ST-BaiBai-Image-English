@@ -1,3 +1,4 @@
+import { parseSingleScene } from '@/backends/singleLayout';
 import { validateComicLayout, type ComicLayout } from '@/backends/mossLayout';
 import { normalizeOrientation, type Orientation } from '@/backends/size';
 import type { TargetSegment } from '@/autoTag/clean';
@@ -59,18 +60,20 @@ export interface CharChange {
 }
 
 const HISTORY_FIELDS: ReadonlySet<string> = new Set([
-  'fandom',
-  'sex',
-  'hair',
-  'eyes',
-  'skin',
-  'body',
-  'extra',
-  'outfit',
+  ...CHAR_TAG_FIELDS,
   'new',
   'raw',
   'nl',
 ]);
+
+// Models often straighten apostrophes or lowercase names; recover only an unambiguous source spelling.
+export function sourceName(name: string, source: string): string {
+  if (source.includes(name)) return name;
+  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    .replace(/['‘’]/g, "['‘’]").replace(/[-‐‑–—]/g, '[-‐‑–—]');
+  const matches = new Set(source.match(new RegExp(`(?<![\\p{L}\\p{N}])${escaped}(?![\\p{L}\\p{N}])`, 'giu')) ?? []);
+  return matches.size === 1 ? [...matches][0] : name;
+}
 
 interface SourceLine {
   text: string;
@@ -120,7 +123,7 @@ function jsonObjects(raw: string): string[] {
 }
 
 function parseObject(raw: string): Record<string, unknown> {
-  if (!raw.trim()) throw new Error('空回复');
+  if (!raw.trim()) throw new Error('Empty response');
   for (const candidate of jsonObjects(raw)) {
     try {
       const value: unknown = JSON.parse(candidate);
@@ -131,7 +134,7 @@ function parseObject(raw: string): Record<string, unknown> {
       // 尝试下一个候选 JSON 块。
     }
   }
-  throw new Error('AI破甲失败或掉格式');
+  throw new Error('Invalid AI response format');
 }
 
 /** tag / nl / negative 内容里不允许出现的子标签字面量（口径见 st/imageTagRegex.ts）。 */
@@ -139,7 +142,7 @@ function parseObject(raw: string): Record<string, unknown> {
 function sanitizeContent(value: unknown, field: string, index: number): string {
   const text = typeof value === 'string' ? value.trim().replace(/[\r\n]+/g, ' ') : '';
   if (text && FORBIDDEN_SUBTAG.test(text)) {
-    throw new Error(`images[${index}].${field} 不得包含 bbi_image/tag/nl/negative/size 标签`);
+    throw new Error(`images[${index}].${field} must not contain bbi_image/tag/nl/negative/size markup`);
   }
   return text;
 }
@@ -165,8 +168,8 @@ function sanitizeCharacters(value: unknown, imageIndex: number): ImageCharacterP
 
 function sanitizePosition(value: unknown, index: number): string {
   const position = typeof value === 'string' ? value.trim().toUpperCase() : '';
-  if (!position) throw new Error(`images[${index}].position 不能为空`);
-  if (!/^P\d+$/.test(position)) throw new Error(`images[${index}].position 必须是目标正文中的 P编号`);
+  if (!position) throw new Error(`images[${index}].position cannot be empty`);
+  if (!/^P\d+$/.test(position)) throw new Error(`images[${index}].position must be a P number in the target text`);
   return position;
 }
 
@@ -182,34 +185,38 @@ export function parseImagePlan(
   segments: TargetSegment[],
   minImages: number,
   maxImages: number,
+  formats?: import('@/state/settings').ComfyFormats,
 ): ImagePlan {
   const parsed = parseObject(raw);
-  if (!Array.isArray(parsed.images)) throw new Error('AI破甲失败或掉格式');
+  if (!Array.isArray(parsed.images)) throw new Error('Invalid AI response format');
   const normalizedMax = Math.max(1, Math.floor(Number(maxImages)) || 1);
   const normalizedMin = Math.min(
     normalizedMax,
     Math.max(0, Math.floor(Number(minImages)) || 0),
   );
   const positions = new Map(segments.map(segment => [segment.id, segment.sourceLine]));
+  const sourceText = segments.map(segment => segment.text).join('\n');
 
   const images: ImageInsertion[] = [];
   for (let index = 0; index < parsed.images.length; index += 1) {
     const item = parsed.images[index];
     if (!item || typeof item !== 'object' || Array.isArray(item)) {
-      throw new Error(`images[${index}] 必须是对象`);
+      throw new Error(`images[${index}] must be an object`);
     }
     const entry = item as Record<string, unknown>;
     const position = sanitizePosition(entry.position ?? entry.id, index);
     const sourceLine = positions.get(position);
     if (sourceLine === undefined) {
-      throw new Error(`images[${index}].position=${position} 不在目标正文可选位置中`);
+      throw new Error(`images[${index}].position=${position} is not a valid position in the target text`);
     }
     // 兼容模型按旧协议/习惯返回 prompt 键的情况
-    const tag = sanitizeContent(entry.tag ?? entry.prompt, 'tag', index);
-    if (!tag) throw new Error(`images[${index}].tag 不能为空`);
-    const nl = sanitizeContent(entry.nl, 'nl', index);
+    const tag = formats && !formats.tags ? '' : sanitizeContent(entry.tag ?? entry.prompt, 'tag', index);
+    if (!tag && (!formats || formats.tags && !formats.hybrid)) throw new Error(`images[${index}].tag cannot be empty`);
+    const nl = formats?.json ? parseSingleScene(entry.nl,formats.bbox,n=>sourceName(n,sourceText)) : sanitizeContent(entry.nl, 'nl', index);
+    if(!tag && !nl) throw Error('Empty image prompt');
     const negative = sanitizeContent(entry.negative ?? entry.negative_prompt, 'negative', index);
     const characters = sanitizeCharacters(entry.characters, index);
+    for (const character of characters) character.name = sourceName(character.name, sourceText);
     // 兼容模型按习惯返回 orientation / aspect 键
     const size = normalizeOrientation(entry.size ?? entry.orientation ?? entry.aspect);
     images.push({ position, sourceLine, tag, nl, negative, characters, size });
@@ -218,13 +225,13 @@ export function parseImagePlan(
   const limitedImages = images.slice(0, normalizedMax);
   if (limitedImages.length < normalizedMin) {
     throw new Error(
-      `AI 返回了 ${limitedImages.length} 张图片，少于设置的最少图片数 ${normalizedMin}`,
+      `AI returned ${limitedImages.length} images, below the minimum of ${normalizedMin}`,
     );
   }
 
   return {
     images: limitedImages,
-    changes: parseChanges(parsed.changes, positions),
+    changes: parseChanges(parsed.changes, positions).map(change => ({ ...change, name: sourceName(change.name, sourceText) })),
   };
 }
 
@@ -240,27 +247,29 @@ export function parseImagePlan(
 export function parseComicPlan(raw: string, segments: TargetSegment[]): ImagePlan {
   const parsed = parseObject(raw);
   const pages = Array.isArray(parsed.pages) ? parsed.pages : parsed.images;
-  if (!Array.isArray(pages)) throw new Error('AI破甲失败或掉格式');
-  if (!pages.length) throw new Error('AI 没有画任何一页漫画');
+  if (!Array.isArray(pages)) throw new Error('Invalid AI response format');
+  if (!pages.length) throw new Error('AI returned no comic pages');
   const positions = new Map(segments.map(segment => [segment.id, segment.sourceLine]));
+  const sourceText = segments.map(segment => segment.text).join('\n');
 
   const images: ImageInsertion[] = pages.map((item, index) => {
     if (!item || typeof item !== 'object' || Array.isArray(item)) {
-      throw new Error(`pages[${index}] 必须是对象`);
+      throw new Error(`pages[${index}] must be an object`);
     }
     const entry = item as Record<string, unknown>;
     const position = sanitizePosition(entry.position ?? entry.id, index);
     const sourceLine = positions.get(position);
     if (sourceLine === undefined) {
-      throw new Error(`pages[${index}].position=${position} 不在目标正文可选位置中`);
+      throw new Error(`pages[${index}].position=${position} is not a valid position in the target text`);
     }
     const layout = validateComicLayout(entry, `pages[${index}]`);
+    for (const item of layout.items) if (item.name) item.name = sourceName(item.name, sourceText);
     const size = normalizeOrientation(entry.size ?? entry.orientation ?? entry.aspect);
     return { position, sourceLine, tag: '', nl: '', negative: '', characters: [], size, kind: 'comic', layout };
   });
   images.sort((left, right) => left.sourceLine - right.sourceLine);
 
-  return { images, changes: parseChanges(parsed.changes, positions) };
+  return { images, changes: parseChanges(parsed.changes, positions).map(change => ({ ...change, name: sourceName(change.name, sourceText) })) };
 }
 
 /**
@@ -334,7 +343,7 @@ export function injectImageTags(source: string, images: ImageInsertion[]): strin
   const byLine = new Map<number, ImageInsertion[]>();
   for (const image of images) {
     if (!Number.isInteger(image.sourceLine) || image.sourceLine < 0 || image.sourceLine >= lines.length) {
-      throw new Error(`位置 ${image.position} 对应的原始物理行已失效`);
+      throw new Error(`The original line for ${image.position} is no longer available`);
     }
     const line = image.sourceLine;
     const list = byLine.get(line) ?? [];

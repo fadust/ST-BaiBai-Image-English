@@ -336,7 +336,7 @@ describe('formatPromptText', () => {
         characters: [{ name: '顾晚', tag: 'black hair', nl: 'looking away' }],
       }),
     ).toBe(
-      '1girl, moonlight\n\nShe stands on the roof.\n\n角色: 顾晚\nblack hair\nlooking away\n\nNegative: lowres',
+      '1girl, moonlight\n\nShe stands on the roof.\n\nCharacter: 顾晚\nblack hair\nlooking away\n\nNegative: lowres',
     );
   });
 
@@ -355,7 +355,7 @@ describe('formatPromptText', () => {
       size: 'portrait',
     });
     expect(formatPromptText(parseImageTagContent(raw))).toBe(
-      '1girl\n\nnight\n\n角色: 顾晚\nblack hair\n\nNegative: blurry',
+      '1girl\n\nnight\n\nCharacter: 顾晚\nblack hair\n\nNegative: blurry',
     );
   });
 });
@@ -386,7 +386,7 @@ describe('comic tags', () => {
     const parsed = parseImageTagContent('<bbi_image><type>comic</type><layout>{bad</layout><size>portrait</size></bbi_image>');
     expect(parsed.kind).toBe('comic');
     expect(parsed.layout).toBeNull();
-    expect(formatPromptText(parsed)).toBe('(漫画分镜格式损坏)');
+    expect(formatPromptText(parsed)).toBe('(Invalid comic layout)');
   });
 
   it('leaves illustration tags without kind/layout fields (legacy shape unchanged)', () => {
@@ -399,7 +399,7 @@ describe('comic tags', () => {
   });
 
   it('formats a readable comic summary for cards and gallery', () => {
-    expect(formatPromptText(content)).toBe('full color manga page\n\n[角色] 小雪: smiles\n[对白] 你回来啦?');
+    expect(formatPromptText(content)).toBe('full color manga page\n\n[Character] 小雪: smiles\n[Dialogue] 你回来啦?');
   });
 
   it('forbids <type>/<layout> literals inside prompt text', () => {
@@ -498,7 +498,7 @@ describe('managed bbi image-tag regex registration', () => {  it('registers both
     // 旧单条 hide 规则被原位升级为 promptOnly 版本（不再双开），用户字段保留
     const hide = list.find(s => s.id === IMAGE_TAG_HIDE_REGEX_ID);
     expect(hide).toMatchObject({
-      scriptName: '柏宝绘 · 隐藏生图标签',
+      scriptName: 'BaiBai Image · Hide image tags',
       markdownOnly: false,
       promptOnly: true,
       placement: [1, 2, 3],
@@ -509,7 +509,7 @@ describe('managed bbi image-tag regex registration', () => {  it('registers both
     const slots = list.filter(s => s.id === IMAGE_TAG_SLOT_REGEX_ID);
     expect(slots).toHaveLength(1);
     expect(slots[0]).toMatchObject({
-      scriptName: '柏宝绘 · 生图标签占位',
+      scriptName: 'BaiBai Image · Image tag placeholder',
       markdownOnly: true,
       promptOnly: false,
       placement: [1, 2, 3],

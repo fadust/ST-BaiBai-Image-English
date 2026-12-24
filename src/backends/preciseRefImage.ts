@@ -227,7 +227,7 @@ function loadImage(src: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const img = new Image();
     img.onload = () => resolve(img);
-    img.onerror = () => reject(new Error('加载精准参考图片失败'));
+    img.onerror = () => reject(new Error('Failed to load Precise Reference image'));
     img.src = src;
   });
 }

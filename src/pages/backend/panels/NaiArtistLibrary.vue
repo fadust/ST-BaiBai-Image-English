@@ -114,7 +114,7 @@ function openEdit(item: LibItem, isNew = false) {
  * 取消时由 cancelEdit 撤回(连同可能已上传的预览图)。
  */
 function addArtist() {
-  const preset = newNaiArtist(`画师串 ${settings.nai.artistPresets.length + 1}`);
+  const preset = newNaiArtist(`Artist string ${settings.nai.artistPresets.length + 1}`);
   settings.nai.artistPresets.push(preset);
   openEdit({ preset, builtin: false }, true);
 }
@@ -127,7 +127,7 @@ function cancelEdit() {
 
 function saveEdit() {
   const item = editItem.value;
-  if (!item || item.builtin) return; // 内置只读(按钮已隐藏,双保险)
+  if (!item || item.builtin) return; // Built-ins are read-only (the button is already hidden; belt and braces)
   item.preset.name = editName.value.trim();
   item.preset.prompt = editPrompt.value;
   item.preset.quality = editQuality.value;
@@ -143,10 +143,10 @@ function saveEdit() {
 function duplicateFromEdit() {
   const item = editItem.value;
   if (!item) return;
-  const name = editName.value.trim() || '未命名画师串';
+  const name = editName.value.trim() || 'Untitled artist preset';
   const copy: NaiArtistPreset = {
     id: newNaiArtist().id,
-    name: `${name} 副本`,
+    name: `${name} copy`,
     prompt: editPrompt.value,
     quality: editQuality.value,
     negative: editNegative.value,
@@ -155,7 +155,7 @@ function duplicateFromEdit() {
   const index = list.findIndex(p => p.id === item.preset.id);
   list.splice(index + 1, 0, copy);
   openEdit({ preset: copy, builtin: false });
-  toastr.success(`已复制为「${copy.name}」`, '画师串');
+  toastr.success(`Copied as “${copy.name}”`, 'Artist preset');
 }
 
 /* ============ 预览图 ============ */
@@ -190,7 +190,7 @@ async function onPreviewFileChange(event: Event) {
     target.previewPath = await uploadUserImage(ARTIST_PREVIEW_FOLDER, target.id, base64, 'jpg');
     bumpArtistPreview(target.id);
   } catch (error) {
-    toastr.error(errorMessage(error), '预览图上传失败');
+    toastr.error(errorMessage(error), 'Preview upload failed');
   } finally {
     uploadingId.value = null;
   }
@@ -204,7 +204,7 @@ async function removePreview(preset: NaiArtistPreset) {
   try {
     await deleteUserImage(path);
   } catch (error) {
-    toastr.warning(`预览图引用已移除,但文件清理失败：${errorMessage(error)}`, '画师串');
+    toastr.warning(`Preview image reference removed, but file cleanup failed: ${errorMessage(error)}`, 'Artist string');
   }
 }
 
@@ -268,14 +268,14 @@ async function confirmDelete() {
   }
   if (multi.value && !settings.nai.artistPresets.length) multi.value = false;
   if (fileFailures) {
-    toastr.warning(`已删除 ${removed} 条,但 ${fileFailures} 张预览图文件清理失败`, '画师串');
+    toastr.warning(`Deleted ${removed} items, but ${fileFailures} preview files could not be removed`, 'Artist preset');
   } else {
-    toastr.success(`已删除 ${removed} 条画师串`, '画师串');
+    toastr.success(`Deleted ${removed} artist presets`, 'Artist preset');
   }
 }
 
 function planNames(plans: NaiPlan[]): string {
-  return plans.map(p => `「${p.name || '未命名方案'}」`).join('');
+  return plans.map(p => `“${p.name || 'Untitled workflow'}”`).join('');
 }
 </script>
 
@@ -286,13 +286,13 @@ function planNames(plans: NaiPlan[]): string {
       v-model="search"
       class="bbi-input al-search"
       type="search"
-      placeholder="搜索名称或画师串内容…"
+      placeholder="Search names or artist string content…"
       spellcheck="false"
-      aria-label="搜索画师串"
+      aria-label="Search artist string"
     />
 
     <div class="al-scroll">
-      <p v-if="!filtered.length" class="al-empty">没有匹配「{{ search }}」的画师串。</p>
+      <p v-if="!filtered.length" class="al-empty">No presets match “{{ search }}”.</p>
       <div v-else class="al-grid">
         <ArtistTile
           v-for="item in filtered"
@@ -310,24 +310,24 @@ function planNames(plans: NaiPlan[]): string {
       <template v-if="!multi">
         <button class="bbi-btn bbi-btn-sm" type="button" @click="addArtist">
           <Icon name="plus" :size="12" />
-          新建画师串
+          New artist preset
         </button>
         <span class="list-foot-spacer"></span>
         <button
           v-if="settings.nai.artistPresets.length"
           class="quiet-btn"
           type="button"
-          title="勾选多条一起删除"
+          title="Select several presets to delete"
           @click="toggleMulti"
         >
           <Icon name="checklist" :size="13" />
-          多选
+          Select multiple
         </button>
       </template>
       <template v-else>
-        <span class="al-count">已选 {{ selected.size }} 条</span>
+        <span class="al-count">Selected {{ selected.size }} items</span>
         <button class="quiet-btn" type="button" :disabled="!selectableFiltered.length" @click="toggleSelectAllFiltered">
-          {{ allFilteredSelected ? '取消全选' : '全选' }}
+          {{ allFilteredSelected ? 'Deselect all' : 'Select all' }}
         </button>
         <span class="list-foot-spacer"></span>
         <button
@@ -337,9 +337,9 @@ function planNames(plans: NaiPlan[]): string {
           @click="askDeleteSelected"
         >
           <Icon name="trash" :size="12" />
-          删除所选
+          Delete selected
         </button>
-        <button class="bbi-btn bbi-btn-sm" type="button" @click="toggleMulti">完成</button>
+        <button class="bbi-btn bbi-btn-sm" type="button" @click="toggleMulti">Done</button>
       </template>
     </div>
   </div>
@@ -351,13 +351,13 @@ function planNames(plans: NaiPlan[]): string {
       class="bbi-modal al-edit"
       role="dialog"
       aria-modal="true"
-      :aria-label="editItem.builtin ? '查看画师串' : '编辑画师串'"
+      :aria-label="editItem.builtin ? 'View artist string' : 'Edit artist string'"
     >
       <header class="bbi-modal-head">
         <span class="bbi-modal-title">
-          {{ editItem.builtin ? '查看画师串(内置)' : editIsNew ? '新建画师串' : '编辑画师串' }}
+          {{ editItem.builtin ? 'View artist preset (built-in)' : editIsNew ? 'New artist preset' : 'Edit artist preset' }}
         </span>
-        <button class="bbi-icon-mini" type="button" title="关闭" aria-label="关闭" @click="cancelEdit">
+        <button class="bbi-icon-mini" type="button" title="Close" aria-label="Close" @click="cancelEdit">
           <Icon name="close" />
         </button>
       </header>
@@ -374,13 +374,13 @@ function planNames(plans: NaiPlan[]): string {
           class="al-thumb al-thumb--empty"
           type="button"
           :disabled="uploadingId === editItem.preset.id"
-          title="上传预览图"
+          title="Upload preview image"
           @click="pickPreview(editItem.preset)"
         >
           <Icon name="upload" :size="18" />
         </button>
         <div v-if="!editItem.builtin" class="al-preview-ops">
-          <span class="bbi-modal-label">预览图</span>
+          <span class="bbi-modal-label">Preview</span>
           <span class="al-preview-btns">
             <button
               class="bbi-btn bbi-btn-sm"
@@ -388,7 +388,7 @@ function planNames(plans: NaiPlan[]): string {
               :disabled="uploadingId === editItem.preset.id"
               @click="pickPreview(editItem.preset)"
             >
-              {{ uploadingId === editItem.preset.id ? '上传中…' : editItem.preset.previewPath ? '更换' : '上传' }}
+              {{ uploadingId === editItem.preset.id ? 'Uploading…' : editItem.preset.previewPath ? 'Replace' : 'Upload' }}
             </button>
             <button
               v-if="editItem.preset.previewPath"
@@ -396,26 +396,26 @@ function planNames(plans: NaiPlan[]): string {
               type="button"
               @click="removePreview(editItem.preset)"
             >
-              移除
+              Remove
             </button>
           </span>
         </div>
       </div>
 
       <label class="bbi-modal-field">
-        <span class="bbi-modal-label">名称</span>
+        <span class="bbi-modal-label">Name</span>
         <input
           v-model="editName"
           class="bbi-input"
           type="text"
           :readonly="editItem.builtin"
-          placeholder="画师串名称"
+          placeholder="Artist string name"
           spellcheck="false"
         />
       </label>
 
       <div class="bbi-modal-field">
-        <span class="bbi-modal-label">画师串</span>
+        <span class="bbi-modal-label">Artist preset</span>
         <BbiTextarea
           v-model="editPrompt"
           :rows="4"
@@ -427,30 +427,30 @@ function planNames(plans: NaiPlan[]): string {
       </div>
 
       <div class="bbi-modal-field">
-        <span class="bbi-modal-label">正面质量词</span>
+        <span class="bbi-modal-label">Positive quality tags</span>
         <BbiTextarea
           v-model="editQuality"
           :rows="3"
           :max-rows="10"
           mono
           :readonly="editItem.builtin"
-          placeholder="留空 = 使用当前模型的官方质量词"
+          placeholder="Blank = use the default model quality tags"
         />
       </div>
 
       <div class="bbi-modal-field">
-        <span class="bbi-modal-label">负面提示词</span>
+        <span class="bbi-modal-label">Negative prompt</span>
         <BbiTextarea
           v-model="editNegative"
           :rows="3"
           :max-rows="10"
           mono
           :readonly="editItem.builtin"
-          placeholder="留空 = 使用当前模型的官方负面词"
+          placeholder="Blank = use the model default negative prompt"
         />
       </div>
 
-      <p class="bbi-field-hint">正/负面词随画师串一起切换，各自留空时使用当前模型的官方词。</p>
+      <p class="bbi-field-hint">Positive/negative prompts follow the artist preset. Blank fields use model defaults.</p>
 
       <footer class="bbi-modal-foot">
         <button
@@ -459,24 +459,24 @@ function planNames(plans: NaiPlan[]): string {
           type="button"
           @click="askDelete([editItem.preset])"
         >
-          <Icon name="trash" /> 删除
+          <Icon name="trash" /> Delete
         </button>
         <button
           v-if="!editIsNew"
           class="bbi-btn"
           type="button"
-          title="按眼下的名称与内容另存一条,原条目不变"
+          title="Save a copy with the current name and contents, keep the original"
           @click="duplicateFromEdit"
         >
-          <Icon name="copy" /> {{ editItem.builtin ? '复制为我的画师串' : '复制' }}
+          <Icon name="copy" /> {{ editItem.builtin ? 'Copy to my presets' : 'Duplicate' }}
         </button>
         <span class="bbi-modal-foot-spacer"></span>
         <template v-if="editItem.builtin">
-          <button class="bbi-btn bbi-btn-primary" type="button" @click="cancelEdit">关闭</button>
+          <button class="bbi-btn bbi-btn-primary" type="button" @click="cancelEdit">Close</button>
         </template>
         <template v-else>
-          <button class="bbi-btn" type="button" @click="cancelEdit">取消</button>
-          <button class="bbi-btn bbi-btn-primary" type="button" @click="saveEdit">完成</button>
+          <button class="bbi-btn" type="button" @click="cancelEdit">Cancel</button>
+          <button class="bbi-btn bbi-btn-primary" type="button" @click="saveEdit">Done</button>
         </template>
       </footer>
     </div>
@@ -486,21 +486,21 @@ function planNames(plans: NaiPlan[]): string {
   <ConfirmDialog
     v-model:open="deleteOpen"
     top-layer
-    title="删除画师串"
-    :confirm-text="deleting ? '删除中…' : '删除'"
+    title="Delete artist string"
+    :confirm-text="deleting ? 'Deleting…' : 'Delete'"
     confirm-icon="trash"
     tone="danger"
     :busy="deleting"
     @confirm="confirmDelete"
   >
     <template v-if="deleteList.length === 1">
-      确定删除画师串「{{ deleteList[0]?.name || '未命名画师串' }}」?
+      Delete artist preset “{{ deleteList[0]?.name || 'Untitled artist preset' }}”?
     </template>
-    <template v-else>确定删除选中的 {{ deleteList.length }} 条画师串?</template>
+    <template v-else>Delete the selected {{ deleteList.length }} artist presets?</template>
     <template v-if="deleteAffects.length">
-      {{ planNames(deleteAffects) }}在用,删除后改为不使用画师串。
+      {{ planNames(deleteAffects) }} in use, the affected workflows will have no artist preset.
     </template>
-    删除后无法恢复。
+    This cannot be undone.
   </ConfirmDialog>
 
   <input ref="previewFileInput" type="file" accept="image/*" hidden @change="onPreviewFileChange" />
