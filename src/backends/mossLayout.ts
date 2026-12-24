@@ -182,11 +182,21 @@ export function comicAppearance(entry: AppearanceEntry): string {
 
 /** Single illustrations can retain a known character and work without Danbooru syntax. */
 export function singleAppearance(entry: AppearanceEntry): string {
-  const identity = entry.fields.fandom?.replace(/\\([()])/g, '$1').replace(/_/g, ' ').trim();
-  const pair = identity?.match(/^([^(),]+?)\s*\(([^()]+)\)$/);
-  const look = fixedAppearance(entry);
-  const who = pair && !look.includes(pair[1]) ? `${pair[1].trim()} from ${pair[2].trim()}` : '';
-  return withStyle(entry, [who, look].filter(Boolean).join(', '));
+  return proseAppearance(entry, fixedAppearance(entry));
+}
+
+export function proseAppearance(entry: AppearanceEntry, look: string): string {
+  const literal = entry.fields.fandom?.trim() ?? '';
+  const identity = literal.replace(/\\([()])/g, '$1').replace(/_/g, ' ').trim();
+  const pair = identity.match(/^([^(),]+?)\s*\(([^()]+)\)$/);
+  if (!pair) return withStyle(entry, look);
+  const name = pair[1].trim(), work = pair[2].trim();
+  const natural = name + ' from ' + work;
+  const text = look.replaceAll(literal, natural).replace(/\\([()])/g, '$1').replaceAll(identity, natural);
+  const lower = text.toLowerCase();
+  if (lower.includes(name.toLowerCase()) && lower.includes(work.toLowerCase())) return withStyle(entry, text);
+  if (lower.startsWith(name.toLowerCase() + ' ')) return withStyle(entry, natural + text.slice(name.length));
+  return withStyle(entry, [natural, text].filter(Boolean).join(', '));
 }
 
 function fixedAppearance(entry: AppearanceEntry): string {

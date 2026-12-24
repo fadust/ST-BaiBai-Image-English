@@ -213,6 +213,7 @@ export function parseImagePlan(
     const tag = formats && !formats.tags ? '' : sanitizeContent(entry.tag ?? entry.prompt, 'tag', index);
     if (!tag && (!formats || formats.tags && !formats.hybrid)) throw new Error(`images[${index}].tag cannot be empty`);
     const nl = formats?.json ? parseSingleScene(entry.nl,formats.bbox,n=>sourceName(n,sourceText)) : sanitizeContent(entry.nl, 'nl', index);
+    if (formats?.nl && !nl) throw new Error(`images[${index}].nl cannot be empty`);
     if(!tag && !nl) throw Error('Empty image prompt');
     const negative = sanitizeContent(entry.negative ?? entry.negative_prompt, 'negative', index);
     const characters = sanitizeCharacters(entry.characters, index);

@@ -1,3 +1,4 @@
+import { proseAppearance } from '@/backends/mossLayout';
 import { requestCompletion, requestViaMainApi, type ChatMsg } from '@/api/client';
 import {
   CHAR_TAG_FIELD_LABELS,
@@ -228,9 +229,9 @@ export function applyCharRefs(
     const entry = byName.get(name);
     if (entry) {
       if (mode === 'nl') {
-        const look = entry.nl.trim() || joinEntryTag(entry);
-        const style = entry.visualStyle?.trim();
-        return style && !look.includes(style) ? `${look}, rendered in ${style}` : look;
+        const traits = joinEntryTag({ ...entry, fields: { ...entry.fields, fandom: '' } });
+        const look = entry.nl.trim() || traits;
+        return proseAppearance(entry, entry.visualStyle?.trim() ? look.replace(/[。.!！]+$/, '') : look);
       }
       return joinEntryTag(entry);
     }

@@ -153,6 +153,20 @@ function backendThinkingPrompt(options: AutoTagSettings, nlOn: boolean, naiCharP
   return expandNlSections(DEFAULT_COMFY_THINKING, nlOn);
 }
 
+// Resolve output-field references for this request only. Keep the saved pair and registration checks intact.
+function captionChecks(text: string): string {
+  return text
+    .replaceAll("Each image's tag covers", "Each image's nl covers")
+    .replaceAll('agree with the tags on', 'agree with the scene on')
+    .replaceAll('final tag missing', 'final description missing')
+    .replaceAll(' in tag.', ' in nl.')
+    .replaceAll('when writing tag.', 'when writing nl.')
+    .replaceAll("this image's tag and nl", "this image's nl")
+    .replaceAll("this image's tag/nl", "this image's nl")
+    .replace(/Every character from an existing work has the character name [^\n]+?with parentheses escaped\./g,
+      'Keep the identity settled in B in the profile. Use natural language for an established character and work in prose.');
+}
+
 function recentFloors(context: STContext, targetFloor: number, count: number): number[] {
   const aiFloors: number[] = [];
   for (let floor = 0; floor <= targetFloor; floor += 1) {
@@ -300,7 +314,10 @@ export async function buildAutoTagMessages(
   if (nlOn && !naiCharPromptsOn) sampleImage.nl = sampleNl;
   if (negativeOn) sampleImage.negative = 'extra people, duplicate character';
   sampleImage.size = profile.lockedSize ?? 'portrait';
-  const formats=profile.formats;
+  const formats = profile.formats;
+  const captionOnly = formats && !formats.tags;
+  const useCaptions = formats?.json || captionOnly;
+  if (formats?.json) sampleImage.tag = '1 person, medium shot, outdoor cafe, afternoon sunlight';
   if(formats?.json) sampleImage.nl={summary:{canvas:'single',caption:'An afternoon at the cafe.'},items:[
     {label:'character',name:'Mira',caption:'holds a red book, smiles and looks left, medium shot',...(formats.bbox?{bbox:[100,100,900,850]}:{})}
   ]};
@@ -312,8 +329,8 @@ export async function buildAutoTagMessages(
   const contentRule = formats?.json || (formats && !formats.tags)
     ? [
       '4. Use the selected output fields exactly as shown in the sample. The delivery format below takes precedence over tag and prose examples.',
-      formats.tags ? 'Supply tag as a concise English tag string.' : 'Omit tag. Express all visible facts in nl.',
-      formats.json ? 'nl is a single JSON object. summary.caption sets the scene. Use one item per character or object. Each named character item has label "character", exact sheet name in name, and an English caption describing current visible clothing, expression, gaze and action. The extension inserts the fixed appearance and local style once. Do not repeat them. Keep contact and ownership explicit.' : 'nl is the complete English description.',
+      formats.tags ? 'Use tag only for headcount, shared action, framing, setting and light. Keep individual details in items. Never copy sheet traits or @references into tag.' : 'Omit tag. Express all visible facts in nl.',
+      formats.json ? 'nl is a single JSON object. summary.caption sets the scene. Use one item per character or object. Each named character item has label "character", exact sheet name in name, and an English caption describing current visible clothing, expression, gaze and action. The extension inserts the fixed appearance and local style once. Do not repeat them. Keep contact and ownership explicit.' : 'nl is the complete English description. Use natural names and work titles without escaped identity tags.',
       formats.bbox ? 'Include a normalized bbox [y0,x0,y1,x1] from 0 to 1000 per item. Origin is top left. Each region must have positive area.' : 'Omit bbox and coordinates.',
       negativeOn ? 'Use the negative key for scene-specific negative terms.' : '',
     ].join(' ')
@@ -369,7 +386,7 @@ export async function buildAutoTagMessages(
    - Record only **lasting physical traits**. Use sex/hair/eyes/skin/body/extra for sex, hair colour and style, eye colour, skin tone, build and distinctive features respectively. Use race for species, face for distinguishing facial features and bust for an established bust size when available. Reserve outfit for a **permanent signature outfit**. For fandom characters, include fandom in fields as a recognizable English Danbooru identity tag in the form character name (copyright name). Omit fandom for original characters. Never put actions, poses, settings or temporary states (lying on carpet, standing, sitting, unzipped, wet, injured, etc.) in any field. Profiles are copied into every subsequent image, so recording a pose would force the same pose in every image.
    - Source priority for profiles: current appearance explicitly stated in the target text > current character state in BaiBai Book > explicit character card or World Info details > reasonable completion. Reproduce any specified colours faithfully. Both hair and eyes are required. hair must include colour and length or style, and eyes must include eye colour. A profile missing either will be discarded.
    - When hair colour, hairstyle or eye colour is unspecified, choose concise, consistent and reusable colours and styles based on the setting, species, identity, personality and other character details. Make this decision once at registration and never randomize it again.`;
-  const newCharacterRule = formats?.json || (formats && !formats.tags) ? profileRules : `${profileRules}
+  const newCharacterRule = useCaptions ? profileRules : `${profileRules}
    - Use new profiles immediately. In the same response, first establish fixed appearance in changes, then copy it verbatim into the image ${naiCharPromptsOn ? 'characters[].tag' : 'tag'}, adding clothing, action, setting and other tags around it. Write this fixed appearance only once per image.${newCharacterNlRule}`;
   const multiCharacterBindingRule = naiCharPromptsOn
     ? '- In multi-character images, put each individual’s hair colour, eye colour, build, clothes, objects and personal actions in their own characters[].tag. Never assign them to Base or another character.'
@@ -379,9 +396,9 @@ export async function buildAutoTagMessages(
    - A permanent change takes effect at its position. Use the old profile before that position and the new profile at and after it. Report multiple changes separately in story order.
    - Keep temporary states such as wigs, coloured contacts, wetness, stains, temporary hairstyles, bandages, lighting-induced colour shifts and poses out of changes. Maintain them through continuous scenes until explicitly removed or a time or scene jump occurs. Never let initial settings from a static card or World Info override later changes already in the library.`;
   const characterRule = `7. Character state and changes:${newCharacterRule}
-   ${formats?.json ? '- Use the exact name in each named character item. The extension inserts fixed appearance in the caption. '+(formats.hybrid ? 'Leave appearance tags to the extension.' : formats.tags ? 'Copy fixed traits into tag once.' : '') : formats && !formats.tags ? '- Use the fixed traits in each visible character’s prose description.' : libraryReferenceRule}
-   - Track temporary clothing for each character by P position. If the initial outfit is unspecified, make a reasonable choice once. Maintain it until dressing, undressing, a wardrobe change, clothing damage or a scene or time jump. Apply explicit changes from the corresponding P position. When first choosing a temporary outfit, fix enough visual details to reproduce it. Along with the garment type, specify the silhouette or cut, main colour and key components. For hosiery, specify colour and opacity. For example, expand school uniform, pantyhose to navy school blazer, white collared shirt, red ribbon, dark pleated skirt, opaque white pantyhose. Add only a few key details and avoid unrelated decorations. Reuse the same defining details while the outfit stays unchanged. Omit parts outside the frame if needed, but omission does not mean removal. Restore those details when visible again if nothing changed in the meantime. For every image, ${formats && !formats.tags ? 'nl must describe' : nlOn ? 'both tag and nl must describe' : 'tag must describe'} key clothing features visible in the frame. Keep temporary clothing out of the fixed outfit field unless the setting explicitly establishes it as a lasting signature outfit.
-   ${multiCharacterBindingRule}
+   ${formats?.json ? '- Use the exact name in each named character item. The extension inserts fixed appearance in the caption.' + (formats.hybrid ? ' It also creates the separate character tag line.' : '') : captionOnly ? '- Use the fixed traits in each visible character’s prose description.' : libraryReferenceRule}
+   - Track temporary clothing for each character by P position. If the initial outfit is unspecified, make a reasonable choice once. Maintain it until dressing, undressing, a wardrobe change, clothing damage or a scene or time jump. Apply explicit changes from the corresponding P position. When first choosing a temporary outfit, fix enough visual details to reproduce it. Along with the garment type, specify the silhouette or cut, main colour and key components. For hosiery, specify colour and opacity. For example, expand school uniform, pantyhose to navy school blazer, white collared shirt, red ribbon, dark pleated skirt, opaque white pantyhose. Add only a few key details and avoid unrelated decorations. Reuse the same defining details while the outfit stays unchanged. Omit parts outside the frame if needed, but omission does not mean removal. Restore those details when visible again if nothing changed in the meantime. For every image, ${useCaptions ? 'nl must describe' : nlOn ? 'both tag and nl must describe' : 'tag must describe'} key clothing features visible in the frame. Keep temporary clothing out of the fixed outfit field unless the setting explicitly establishes it as a lasting signature outfit.
+   ${formats?.json ? '- Keep each person’s clothing, props, expression, gaze and actions in their own caption.' : multiCharacterBindingRule}
    ${permanentChangeRules}
    - If a registered character is identified as a fandom character but lacks fandom, report {"name":"Character name","field":"fandom","value":"character name (copyright name)","reason":"identified as fandom character, adding identity tag"} in changes. If fandom already exists, copy it verbatim without reporting it again.
    ${lockedAndTemporaryRules}
@@ -505,6 +522,9 @@ ${comicSizeRule}
   if (persona) messages.push({ role: 'system', content: buildPersonaSystem(persona) });
   if (worldInfo) messages.push({ role: 'system', content: buildWorldInfoSystem(worldInfo) });
   // 后端书写规范(ComfyUI/NAI)压在固定协议之前;无适用规范时不占消息位。
+  if (useCaptions) messages.push({ role: 'system', content: captionOnly
+    ? 'Use the following tag vocabulary and examples as visual references only. Apply image tag checks to nl instead. Keep registration fields unchanged.'
+    : 'Use the following character examples for visual planning. In structured output the character items own individual details. The tag field covers the shared scene only.' });
   if (spec) messages.push({ role: 'system', content: spec });
   messages.push({ role: 'system', content: profile.comic ? comicContract : fixedContract });
   // 思维链:压在任务协议之后,要求模型先在 <thinking> 里过检查点再输出 JSON。
@@ -514,7 +534,7 @@ ${comicSizeRule}
     if(comfyPreset.refineNativeScenes && nlOn) messages.push({role:'system',content:'For each image put draft and revision before nl. These are a first draft and a corrected description of the same moment. Check placement, ownership and physical contact, then supply the final nl in the selected format. Keep one image and position.'});
   }
   const thinking = backendThinkingPrompt(options, nlOn, naiCharPromptsOn);
-  if (thinking) messages.push({ role: 'system', content: thinking });
+  if (thinking) messages.push({ role: 'system', content: useCaptions ? captionChecks(thinking) : thinking });
   const libraryBlock = library?.trim() || `【Fixed Character Appearance Library】[system-maintained; currently empty]\n(No characters have profiles yet. World Info, character cards, BaiBai Book and the story supply evidence for registration only. Register every established character missing from this block with field:"new".)`;
   const taskBlock = taskNote?.trim() ? `${taskNote.trim()}\n\n` : '';
   const userContent = `${memoryText}\n\n${libraryBlock}\n\n${taskBlock}${previous ? `${previous}\n\n` : ''}--- Target text｜${roleLabel(context, targetFloor)} ---\n${preparedTarget.promptText}`;

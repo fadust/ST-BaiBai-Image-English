@@ -3,6 +3,7 @@ import { remapPromptMemo } from '@/promptVersions/versions';
 import { requestCompletion, requestViaMainApi, requestViaPreset } from '@/api/client';
 import { readBookMemory } from '@/autoTag/bookMemory';
 import {
+  applyCharRefs,
   applyPositionedCharRefs,
   entriesAtPosition,
   resolveCharAnchors,
@@ -578,10 +579,13 @@ async function runForFloor(floor: number, opts: RunOptions = {}): Promise<void|S
         );
         continue;
       }
-      if(profile.formats?.json){
+      if (profile.formats?.json) {
         const bound=bindSingleScene(image.nl, entriesAtPosition(anchors.entries,effectiveOps,image.sourceLine,lockedNames),unknownNames,!!profile.formats.hybrid);
         image.nl=bound.nl;
-        if(bound.tags) image.tag=[image.tag,bound.tags].filter(Boolean).join(', ');
+        // Structured scenes already bind the sheet by name. Never expand it a second time through @tags.
+        const sceneTags = applyCharRefs(image.tag, []).text;
+        image.tag = [sceneTags, bound.tags].filter(Boolean).join(', ');
+        continue;
       }
       const tagRes = applyPositionedCharRefs(
         image.tag,
@@ -592,7 +596,7 @@ async function runForFloor(floor: number, opts: RunOptions = {}): Promise<void|S
         lockedNames,
       );
       if (tagRes.text) image.tag = tagRes.text;
-      if (image.nl && !profile.formats?.json) {
+      if (image.nl) {
         const nlRes = applyPositionedCharRefs(
           image.nl,
           anchors.entries,

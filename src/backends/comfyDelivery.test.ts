@@ -54,3 +54,13 @@ describe('ComfyUI delivery', () => {
     expect(inspectComfyGraph(unknown).map(x => x.node)).toEqual(['239']);
   });
 });
+
+it.each(['%prompt%', '%nl%'])('routes both selected outputs through a lone %s without dropping either', slot => {
+  const source = JSON.stringify({ 1:{ class_type:'CLIPTextEncode', inputs:{ text:'style | '+slot } } });
+  for (const json of [true, false]) {
+    const nl = json ? '{"items":[]}' : 'Rain falls.';
+    const formats = {tags:true, nl:!json, json, bbox:false};
+    const graph = assembleComfyWorkflow({...conn,workflow:source,formats},{prompt:'rain',nl});
+    expect(graph[1].inputs).toEqual({text:'style | rain\n\n'+nl});
+  }
+});

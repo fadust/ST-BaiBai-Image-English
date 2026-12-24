@@ -202,3 +202,18 @@ it('keeps manual style local in prose and out of the tag line across permanent c
   expect(resolve(2, 'tag')).toBe('blue hair greets silver hair');
   expect(buildLibraryText([mara])).toContain('pastel');
 });
+
+it('renders established fandom names in prose and keeps tag syntax in tags', () => {
+  const fandom = 'ari_vale \\(test_world\\)';
+  const ari = entry('Ari', {fandom, hair:'brown hair'});
+  ari.visualStyle = 'watercolor';
+  const prose = () => applyCharRefs('@Ari', [ari], 'nl').text;
+  expect(prose()).toBe('ari vale from test world, brown hair, rendered in watercolor');
+  expect(applyCharRefs('@Ari', [ari]).text).toBe(fandom + ', brown hair');
+  ari.nl = 'Short brown hair.';
+  expect(prose()).toBe('ari vale from test world, Short brown hair, rendered in watercolor');
+  ari.nl = fandom + ' smiles';
+  expect(prose()).toBe('ari vale from test world smiles, rendered in watercolor');
+  ari.nl = 'Ari Vale from Test World with brown hair';
+  expect(prose()).toBe(ari.nl+', rendered in watercolor');
+});

@@ -59,5 +59,25 @@ it('assembles the registration contract for a structured workflow without archiv
     const prompt=(await buildAutoTagMessages(ctx,0,settings.autoTag,null)).map(m=>m.content).join('\n');
     for(const phrase of ['field:"new"','Even when images is empty','Omit tag','normalized bbox','N person','[locked]']) expect(prompt.includes(phrase),phrase).toBe(true);
     expect(prompt).not.toContain('G26.5E');
+    expect(prompt).not.toContain("Each image's tag covers");
+    expect(prompt).toContain("Each image's nl covers");
+    for (const hybrid of [false,true]) {
+      preset.formatsByMode.illustration = {tags:true,nl:false,json:true,bbox:true,hybrid};
+      const request=(await buildAutoTagMessages(ctx,0,settings.autoTag,null)).map(m=>m.content).join('\n');
+      expect(request).not.toContain('Copy fixed traits into tag once');
+      expect(request).toContain('Never copy sheet traits');
+      expect(request.includes('creates the separate character tag line')).toBe(hybrid);
+      expect(request).toContain('field:"new"');
+    }
+    preset.formatsByMode.illustration = {tags:true,nl:false,json:false,bbox:false};
+    const tags=(await buildAutoTagMessages(ctx,0,settings.autoTag,null)).map(m=>m.content).join('\n');
+    expect(tags).toContain("Each image's tag covers");
   } finally {Object.assign(preset,original);settings.defaultBackend=prior}
+});
+
+it.each([undefined, null, '   ', 42, {}])('rejects missing or invalid prose when tags are present (%j)', nl => {
+  const raw = JSON.stringify({images:[{position:'P1',tag:'rain',nl}]});
+  const formats = {tags:true,nl:true,json:false,bbox:false};
+  expect(()=>parseImagePlan(raw,segments,1,1,formats)).toThrow('images[0].nl cannot be empty');
+  expect(parseImagePlan(raw,segments,1,1,{...formats,nl:false}).images[0].tag).toBe('rain');
 });

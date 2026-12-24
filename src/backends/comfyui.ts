@@ -142,10 +142,13 @@ export function renderWorkflowTemplate(template: string, values: ComfyTemplateVa
   }
 
   const seed = values.seed ?? randomSeed();
+  // A single positive input receives the same ordered pair as a combined template.
+  const split = found.has('prompt') && found.has('nl');
+  const combined = split ? '' : [values.prompt, values.nl].filter(part => part?.trim()).join('\n\n');
   return replacePlaceholders(workflow, {
-    prompt: !found.has('nl') && !values.prompt.trim() ? values.nl ?? '' : values.prompt,
+    prompt: split ? values.prompt : combined,
     negative_prompt: values.negative_prompt ?? '',
-    nl: !found.has('prompt') && !values.nl?.trim() ? values.prompt : values.nl ?? '',
+    nl: split ? values.nl ?? '' : combined,
     width: values.width ?? 0,
     height: values.height ?? 0,
     seed,
