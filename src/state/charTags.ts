@@ -202,12 +202,18 @@ function normalizeHistory(raw: unknown): CharTagChangeRecord[] {
   return out;
 }
 
+// A Markdown hard break copied after a field is not part of its value.
+function cleanProfileField(value: string): string {
+  const text = value.trim().replace(/\\+$/, '').trimEnd();
+  return /^none$/i.test(text) ? '' : text;
+}
+
 function normalizeFields(raw: unknown): Record<CharTagField, string> {
   const fields = emptyCharFields();
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return fields;
   for (const field of CHAR_TAG_FIELDS) {
     const value = (raw as Record<string, unknown>)[field];
-    if (typeof value === 'string') fields[field] = value.trim();
+    if (typeof value === 'string') fields[field] = cleanProfileField(value);
   }
   return splitBust(fields);
 }
@@ -280,7 +286,7 @@ function normalizeAutoOp(raw: unknown): CharTagAutoOp | null {
     };
   }
   const field = typeof value.field === 'string' ? value.field : '';
-  const next = typeof value.value === 'string' ? value.value.trim() : '';
+  const next = typeof value.value === 'string' ? cleanProfileField(value.value) : '';
   if (value.kind !== 'set' || !isSetField(field) || !next) return null;
   return {
     kind: 'set',
@@ -339,7 +345,7 @@ export function createCharTagSetOp(
   at = Date.now(),
 ): CharTagSetOp | null {
   const cleanName = name.trim();
-  const cleanValue = value.trim();
+  const cleanValue = cleanProfileField(value);
   if (!cleanName || !cleanValue) return null;
   return { kind: 'set', name: cleanName, field, value: cleanValue, reason, at };
 }

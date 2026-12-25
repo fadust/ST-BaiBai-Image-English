@@ -165,7 +165,8 @@ export function parseCharPaste(text: string): CharPasteResult {
     parts = [];
   };
 
-  for (const line of text.replace(/\r\n?/g, '\n').split('\n')) {
+  for (const pasted of text.replace(/\r\n?/g, '\n').split('\n')) {
+    const line = pasted.replace(/\\+\s*$/, '');
     if (/^\s*```/.test(line)) continue;
     if (!line.trim()) {
 

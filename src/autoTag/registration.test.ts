@@ -71,3 +71,16 @@ it.each([0,1])('respects retry budget %i and never saves an incomplete scene',as
   expect(save).not.toHaveBeenCalled();
   expect(toastr.error).toHaveBeenCalledWith(expect.stringContaining('Ada'),expect.anything());
 });
+
+it('saves O6 groups in hybrid mode and leaves the Auto landscape choice intact',async()=>{
+  const preset=activeComfyPreset();
+  preset.orientationLock='auto';
+  preset.formatsByMode!.illustration!.hybrid=true;
+  replies=[{images:[{...scene,tag:'4 person, 32yo_woman, 1man, 1woman, person, medium shot, ballroom',size:'landscape'}],
+    changes:['Ada','Ben','Clara'].map(profile)}];
+  await requestFloorTags(0);
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(message.mes).toContain('4 person, 32yo_woman, 1man, 1woman, person, 32yo_woman, brown bob, green eyes, 1man, brown bob, green eyes, 1woman, brown bob, green eyes, person, medium shot, ballroom');
+  expect(message.mes).toContain('<size>landscape</size>');
+  expect(message.mes).not.toContain('Ada [');
+});

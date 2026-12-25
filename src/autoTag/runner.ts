@@ -613,11 +613,11 @@ async function runForFloor(floor: number, opts: RunOptions = {}): Promise<void|S
         continue;
       }
       if (profile.formats?.json) {
-        const bound=bindSingleScene(image.nl, entriesAtPosition(anchors.entries,effectiveOps,image.sourceLine,lockedNames),unknownNames,!!profile.formats.hybrid);
+        const entries = entriesAtPosition(anchors.entries, effectiveOps, image.sourceLine, lockedNames);
+        const bound = bindSingleScene(image.nl, entries, unknownNames, !!profile.formats.hybrid, applyCharRefs(image.tag, []).text);
         image.nl=bound.nl;
         // Structured scenes already bind the sheet by name. Never expand it a second time through @tags.
-        const sceneTags = applyCharRefs(image.tag, []).text;
-        image.tag = [sceneTags, bound.tags].filter(Boolean).join(', ');
+        image.tag = bound.tags;
         continue;
       }
       const tagRes = applyPositionedCharRefs(
