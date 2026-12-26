@@ -317,6 +317,8 @@ export async function buildAutoTagMessages(
   const formats = profile.formats;
   const captionOnly = formats && !formats.tags;
   const useCaptions = formats?.json || captionOnly;
+  const illustration = useCaptions && comfyPreset?.kind === 'illustration' ? activeComfyPromptSet() : undefined;
+  const specialized = (illustration?.baseId ?? illustration?.id) === BUILTIN_COMFY_NSFW_ID;
   if (formats?.json) sampleImage.tag = '1 person, medium shot, outdoor cafe, afternoon sunlight';
   if(formats?.json) sampleImage.nl={summary:{canvas:'single',caption:'An afternoon at the cafe.'},items:[
     {label:'character',name:'Mira',caption:'holds a red book, smiles and looks left, medium shot',...(formats.bbox?{bbox:[100,100,900,850]}:{})}
@@ -328,7 +330,9 @@ export async function buildAutoTagMessages(
     'This includes visible characters who have no library profile: a one-off unnamed individual gets a Character Prompt too, keyed by the term the story uses for them. Anonymous crowds visible in the frame remain in Base. Character tag uses girl/boy without a numeric count and contains that character appearance, outfit, and action. Do not include quality tags, negative tags, or XML.';
   const contentRule = formats?.json || (formats && !formats.tags)
     ? [
-      '4. Use the selected output fields exactly as shown in the sample. The delivery format below takes precedence over tag and prose examples.',
+      specialized
+        ? '4. The sample determines the output fields only. Apply the full Specialized Illustration specification and checklist to the scene described in nl.'
+        : '4. Use the selected output fields exactly as shown in the sample. The delivery format below takes precedence over tag and prose examples.',
       formats.tags ? 'Use tag only for headcount, shared action, framing, setting and light. Keep individual details in items. Never copy sheet traits or @references into tag.' : 'Omit tag. Express all visible facts in nl.',
       formats.json ? 'nl is a single JSON object. summary.caption sets the scene. Use one item per character or object. Each named character item has label "character", exact sheet name in name, and an English caption describing current visible clothing, expression, gaze and action. The extension inserts the fixed appearance and local style once. Do not repeat them. Keep contact and ownership explicit.' : 'nl is the complete English description. Use natural names and work titles without escaped identity tags.',
       formats.bbox ? 'Include a normalized bbox [y0,x0,y1,x1] from 0 to 1000 per item. Origin is top left. Each region must have positive area.' : 'Omit bbox and coordinates.',
@@ -522,7 +526,7 @@ ${comicSizeRule}
   if (persona) messages.push({ role: 'system', content: buildPersonaSystem(persona) });
   if (worldInfo) messages.push({ role: 'system', content: buildWorldInfoSystem(worldInfo) });
   // 后端书写规范(ComfyUI/NAI)压在固定协议之前;无适用规范时不占消息位。
-  if (useCaptions) messages.push({ role: 'system', content: captionOnly
+  if (useCaptions && !specialized) messages.push({ role: 'system', content: captionOnly
     ? 'Use the following tag vocabulary and examples as visual references only. Apply image tag checks to nl instead. Keep registration fields unchanged.'
     : 'Use the following character examples for visual planning. In structured output the character items own individual details. The tag field covers the shared scene only.' });
   if (spec) messages.push({ role: 'system', content: spec });
@@ -534,7 +538,21 @@ ${comicSizeRule}
     if(comfyPreset.refineNativeScenes && nlOn) messages.push({role:'system',content:'For each image put draft and revision before nl. These are a first draft and a corrected description of the same moment. Check placement, ownership and physical contact, then supply the final nl in the selected format. Keep one image and position.'});
   }
   const thinking = backendThinkingPrompt(options, nlOn, naiCharPromptsOn);
-  if (thinking) messages.push({ role: 'system', content: useCaptions ? captionChecks(thinking) : thinking });
+  if (thinking) messages.push({ role: 'system', content: useCaptions && !specialized ? captionChecks(thinking) : thinking });
+  // Preserve the specialized pair verbatim. Map its native tag instructions
+  // to the selected image fields after the checklist, including for saved copies.
+  if (specialized) {
+    messages.push({ role: 'system', content: [
+      'For this request, apply every visual requirement and final check from the preset to the selected output. Preserve the visible action, contact, clothing state, expression and gaze of each participant as established in the source. Do not invent events.',
+      formats?.json
+        ? 'In nl, put the shared interaction in summary.caption and each participant’s details in their own item caption. Keep the requested layout.'
+        : 'Write the complete scene in natural English in nl, including the facts the preset assigns to tags.',
+      captionOnly
+        ? 'Omit the image tag field. Interpret tag examples and checks as requirements for the content of nl. Tag syntax, escaping and tag counts do not apply to prose.'
+        : 'Keep tag limited to the shared scene. Apply individual tag checks to the corresponding captions.',
+      'Keep the registration and changes format unchanged.',
+    ].join(' ') });
+  }
   const libraryBlock = library?.trim() || `【Fixed Character Appearance Library】[system-maintained; currently empty]\n(No characters have profiles yet. World Info, character cards, BaiBai Book and the story supply evidence for registration only. Register every established character missing from this block with field:"new".)`;
   const taskBlock = taskNote?.trim() ? `${taskNote.trim()}\n\n` : '';
   const userContent = `${memoryText}\n\n${libraryBlock}\n\n${taskBlock}${previous ? `${previous}\n\n` : ''}--- Target text｜${roleLabel(context, targetFloor)} ---\n${preparedTarget.promptText}`;
